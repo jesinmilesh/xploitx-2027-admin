@@ -1,0 +1,40 @@
+{
+  "name": "xploitx-2027",
+  "version": "3.0.0",
+  "description": "XPLOITX 2027 - International 24-Hour Cybersecurity CTF & Hackathon",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "build": "node scripts/verify-build.js",
+    "lint:syntax": "node scripts/verify-syntax.js",
+    "test": "node --test tests/unit/*.test.js tests/integration/*.test.js",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:integration": "node --test tests/integration/*.test.js",
+    "test:e2e": "node tests/e2e/run-e2e.js",
+    "test:functional": "node tests/e2e/run-functional.js"
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.7.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.9.4",
+    "multer": "^2.0.2",
+    "nodemailer": "^10.0.0",
+    "pdfkit": "^0.17.2",
+    "pngjs": "^5.0.0",
+    "qrcode": "^1.5.4",
+    "sqlite": "^5.1.1",
+    "sqlite3": "^6.0.1",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  },
+  "overrides": {
+    "tar": "^8.0.5"
+  }
+}

@@ -1,0 +1,240 @@
+'use strict';
+
+const fs = require('fs');
+const nodemailer = require('nodemailer');
+const { getAppUrl } = require('../config/env');
+
+function getEmailHeaderHtml(subtitle = 'DEPARTMENT OF CYBER SECURITY', appUrl = null) {
+    const baseUrl = (appUrl || getAppUrl()).replace(/\/+$/, '');
+    const deptText = subtitle && !subtitle.includes('PRATHYUSHA') ? subtitle : 'DEPARTMENT OF CYBER SECURITY';
+    return `
+        <table role="presentation" class="desktop-header" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; width: 100%; margin-bottom: 20px;">
+            <tr>
+                <td align="left" valign="middle" style="width: 75px; min-width: 70px; padding-right: 8px;">
+                    <img src="${baseUrl}/assets/brand/PEC%20Logo.png" alt="Prathyusha Engineering College Logo" width="75" style="width: 75px; max-width: 75px; height: auto; display: block; border: 0; outline: none;" />
+                </td>
+                <td align="center" valign="middle" style="padding: 0 6px; text-align: center;">
+                    <div style="color: #ffffff; font-size: 15px; font-weight: bold; letter-spacing: 0.8px; line-height: 1.3; text-transform: uppercase; margin: 0;">PRATHYUSHA ENGINEERING COLLEGE</div>
+                    <div style="color: #ffffff; font-size: 9.5px; letter-spacing: 0.5px; text-transform: uppercase; margin: 2px 0 3px 0; opacity: 0.85;">(AN AUTONOMOUS INSTITUTION)</div>
+                    <div style="color: #ffffff; font-size: 12.5px; font-weight: bold; letter-spacing: 0.8px; text-transform: uppercase; margin: 0 0 4px 0;">${deptText}</div>
+                    <div style="color: #00ff66; font-size: 18px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin: 4px 0 0 0;">XPLOITX 2027</div>
+                </td>
+                <td align="right" valign="middle" style="width: 150px; min-width: 135px; padding-left: 8px;">
+                    <img src="${baseUrl}/assets/brand/xploitx_logo.png" alt="XPLOITX 2027 Logo" width="150" style="width: 150px; max-width: 155px; height: auto; display: block; border: 0; outline: none;" />
+                </td>
+            </tr>
+        </table>
+        <div style="height: 1px; background: linear-gradient(90deg, transparent, #00ff66, transparent); margin-bottom: 20px;"></div>
+    `;
+}
+
+function getEmailFooterHtml(includeWhatsApp = true) {
+    const whatsappIcon = includeWhatsApp ? `
+        <a href="https://chat.whatsapp.com/LDDhYBN90bJEJWyAxEBLFR" target="_blank" class="footer-icon" style="text-decoration: none; margin: 0 12px; display: inline-block;">
+            <img src="https://img.icons8.com/color/96/whatsapp.png" alt="WhatsApp Group" width="32" height="32" style="vertical-align: middle; border: 0;">
+        </a>` : '';
+
+    return `
+        <div style="margin-top: 20px; text-align: center; padding-top: 15px;">
+            <p style="font-weight: bold; font-size: 12px; margin-bottom: 12px; color: #8b9bb4; letter-spacing: 1px;">CONNECT WITH US & FIND VENUE LOCATION</p>
+            <div style="text-align: center;">
+                <a href="https://instagram.com/xploitxctf.2k26" target="_blank" style="text-decoration: none; margin: 0 12px; display: inline-block;">
+                    <img src="https://img.icons8.com/color/96/instagram-new.png" alt="Instagram" width="32" height="32" style="vertical-align: middle; border: 0;">
+                </a>${whatsappIcon}
+                <a href="https://maps.app.goo.gl/fEMAzGYaPhuvDfi86" target="_blank" style="text-decoration: none; margin: 0 12px; display: inline-block;">
+                    <img src="https://img.icons8.com/color/96/google-maps.png" alt="Location Map" width="32" height="32" style="vertical-align: middle; border: 0;">
+                </a>
+            </div>
+        </div>
+    `;
+}
+
+function wrapEmailHtml(innerContent, subjectTitle = 'XPLOITX 2027 CTF') {
+    const cleanTitle = String(subjectTitle || 'XPLOITX 2027 CTF').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${cleanTitle}</title>
+</head>
+<body style="margin:0; padding:0; background-color:#02040a; font-family: Arial, Helvetica, sans-serif; color:#e2e8f0;">
+    <div style="max-width:650px; margin:20px auto; padding:24px; background-color:#0b1120; border:1px solid #1e293b; border-radius:12px;">
+        ${innerContent}
+    </div>
+</body>
+</html>`;
+}
+
+async function sendEmail({ to, subject, text, html = null, attachments = [] }) {
+    const recipientList = Array.isArray(to) ? to : [to];
+    const brevoApiKey = (process.env.BREVO_API_KEY || '').trim();
+    const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+    const sendgridApiKey = (process.env.SENDGRID_API_KEY || '').trim();
+    const senderEmail = (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_FROM_EMAIL || process.env.EMAIL_FROM || process.env.SMTP_USER || '').trim();
+    const senderName = (process.env.BREVO_SENDER_NAME || 'XPLOITX 2027').trim();
+
+    if (brevoApiKey && senderEmail) {
+        try {
+            const formattedAttachments = attachments
+                .map((att) => {
+                    let contentBase64 = '';
+                    if (typeof att.content === 'string') contentBase64 = att.content;
+                    else if (Buffer.isBuffer(att.content)) contentBase64 = att.content.toString('base64');
+                    else if (att.path && fs.existsSync(att.path)) contentBase64 = fs.readFileSync(att.path).toString('base64');
+                    return { name: att.filename || 'attachment.pdf', content: contentBase64 };
+                })
+                .filter((a) => a.content);
+
+            const payload = {
+                sender: { name: senderName, email: senderEmail },
+                to: recipientList.map((e) => ({ email: e })),
+                subject,
+                htmlContent: html || `<p>${text}</p>`,
+                textContent: text
+            };
+            if (formattedAttachments.length > 0) payload.attachment = formattedAttachments;
+
+            const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+                method: 'POST',
+                signal: AbortSignal.timeout(10000),
+                headers: {
+                    'api-key': brevoApiKey,
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok) {
+                return { success: true, delivered: true, provider: 'Brevo', messageId: data.messageId || data.id };
+            }
+            console.error('[EmailService] Brevo HTTP error:', response.status);
+        } catch (err) {
+            console.error('[EmailService] Brevo exception:', err.message);
+        }
+    }
+
+    if (resendApiKey && senderEmail) {
+        try {
+            const formattedAttachments = attachments.map((att) => ({
+                filename: att.filename,
+                content: Buffer.isBuffer(att.content) ? att.content.toString('base64') : att.content
+            }));
+            const response = await fetch('https://api.resend.com/emails', {
+                method: 'POST',
+                signal: AbortSignal.timeout(10000),
+                headers: {
+                    'Authorization': `Bearer ${resendApiKey}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    from: `${senderName} <${senderEmail}>`,
+                    to: recipientList,
+                    subject,
+                    html: html || `<p>${text}</p>`,
+                    text,
+                    ...(formattedAttachments.length ? { attachments: formattedAttachments } : {})
+                })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok) {
+                return { success: true, delivered: true, provider: 'Resend', messageId: data.id };
+            }
+        } catch (err) {
+            console.error('[EmailService] Resend exception:', err.message);
+        }
+    }
+
+    if (sendgridApiKey && senderEmail) {
+        try {
+            const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
+                method: 'POST',
+                signal: AbortSignal.timeout(10000),
+                headers: {
+                    'Authorization': `Bearer ${sendgridApiKey}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    personalizations: [{ to: recipientList.map((e) => ({ email: e })) }],
+                    from: { email: senderEmail, name: senderName },
+                    subject,
+                    content: [
+                        { type: 'text/plain', value: text || '' },
+                        ...(html ? [{ type: 'text/html', value: html }] : [])
+                    ]
+                })
+            });
+            if (response.status >= 200 && response.status < 300) {
+                return { success: true, delivered: true, provider: 'SendGrid' };
+            }
+        } catch (err) {
+            console.error('[EmailService] SendGrid exception:', err.message);
+        }
+    }
+
+    const smtpHost = (process.env.SMTP_HOST || '').trim();
+    const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || '').trim();
+    const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || '').replace(/\s+/g, '');
+
+    if (!smtpHost && (!smtpUser || !smtpPass)) {
+        return {
+            success: false,
+            delivered: false,
+            configured: false,
+            error: 'No email transport provider (Brevo, Resend, SendGrid, or SMTP) is configured on the server.'
+        };
+    }
+
+    const allowSelfSigned = process.env.SMTP_ALLOW_SELF_SIGNED === 'true';
+    const smtpConfig = smtpHost
+        ? {
+            host: smtpHost,
+            port: parseInt(process.env.SMTP_PORT || '587', 10),
+            secure: process.env.SMTP_SECURE === 'true' || process.env.SMTP_PORT === '465',
+            ...(smtpUser ? { auth: { user: smtpUser, pass: smtpPass } } : {}),
+            tls: { rejectUnauthorized: !allowSelfSigned },
+            connectionTimeout: 8000,
+            greetingTimeout: 5000,
+            socketTimeout: 8000
+        }
+        : {
+            service: 'gmail',
+            auth: { user: smtpUser, pass: smtpPass },
+            tls: { rejectUnauthorized: true },
+            connectionTimeout: 8000,
+            greetingTimeout: 5000,
+            socketTimeout: 8000
+        };
+
+    const effectiveFrom = senderEmail ? `"${senderName}" <${senderEmail}>` : `"${senderName}" <no-reply@xploitx.local>`;
+
+    try {
+        const transporter = nodemailer.createTransport(smtpConfig);
+        const info = await transporter.sendMail({
+            from: effectiveFrom,
+            to: recipientList.join(','),
+            subject,
+            text,
+            html: html || `<p>${text}</p>`,
+            ...(attachments.length ? { attachments } : {})
+        });
+        return { success: true, delivered: true, provider: 'SMTP', messageId: info.messageId };
+    } catch (err) {
+        console.error('[EmailService] SMTP error:', err.message);
+        return {
+            success: false,
+            delivered: false,
+            configured: true,
+            provider: 'SMTP',
+            error: 'Failed to deliver email via configured SMTP server.'
+        };
+    }
+}
+
+module.exports = {
+    getEmailHeaderHtml,
+    getEmailFooterHtml,
+    wrapEmailHtml,
+    sendEmail
+};

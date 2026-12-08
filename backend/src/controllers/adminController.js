@@ -1,0 +1,1227 @@
+'use strict';
+
+const bcrypt = require('bcrypt');
+const { getAppUrl, isEmailConfigured, checkProductionSafety } = require('../config/env');
+const { isDbMongo, getSqliteDb } = require('../config/database');
+const { COOKIE_NAMES, OD_STATUS, PAYMENT_STATUS, ROLES, TEAM_LIMITS } = require('../../../shared/constants');
+const { encryptMessagePayload, decryptMessagePayload } = require('../security/crypto');
+const { escapeHtml } = require('../security/sanitize');
+const { getPermissionsForRole } = require('../security/rbac');
+const { generateBase32Secret, buildOtpAuthUri, verifyTotpToken } = require('../security/mfa');
+const { getCookieOptions, revokeSessionToken } = require('../security/secrets');
+const { authenticateOperator, verifyAdminMfaChallenge } = require('../services/authService');
+const {
+    findTeamById,
+    findTeamByName,
+    getTeamMembers,
+    getAllTeamsData,
+    getTeamCount,
+    mapMongoDoc,
+    models
+} = require('../services/dataAccess');
+const { AdminUser, ActivityLog } = require('../models/mongooseModels');
+const { generateODPdfInternal, revokeApprovedOdLetters } = require('../services/odService');
+const { sendEmail, getEmailHeaderHtml, getEmailFooterHtml, wrapEmailHtml } = require('../services/emailService');
+const { logActivity, sendTeamNotification } = require('../utils/logger');
+const { extractClientIp } = require('../middleware/rateLimiters');
+const {
+    loginSchema,
+    mfaVerifySchema,
+    teamMessageSchema,
+    announcementSchema,
+    createOperatorSchema
+} = require('../validators/schemas');
+
+async function adminLogin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+
+    const parsed = loginSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0].message });
+    }
+
+    const result = await authenticateOperator({
+        username: parsed.data.username,
+        password: parsed.data.password,
+        totpCode: parsed.data.totpCode,
+        ip: extractClientIp(req),
+        requiredScope: 'admin'
+    });
+
+    if (result.mfaRequired) {
+        return res.status(202).json({
+            mfaRequired: true,
+            mfaMethod: result.mfaMethod,
+            challengeToken: result.challengeToken,
+            message: result.message
+        });
+    }
+
+    if (!result.success) {
+        return res.status(result.statusCode || 401).json({ error: result.error });
+    }
+
+    res.cookie(COOKIE_NAMES.ADMIN, result.token, getCookieOptions(2 * 60 * 60 * 1000));
+    res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate, max-age=0');
+
+    return res.json({
+        success: true,
+        token: result.token,
+        user: result.user,
+        role: result.role,
+        permissions: getPermissionsForRole(result.role)
+    });
+}
+
+async function adminVerifyMfa(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const parsed = mfaVerifySchema.safeParse(req.body || {});
+    if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0].message });
+    }
+
+    const result = await verifyAdminMfaChallenge({
+        challengeToken: parsed.data.challengeToken,
+        code: parsed.data.code,
+        ip: extractClientIp(req)
+    });
+
+    if (!result.success) {
+        return res.status(result.statusCode || 401).json({ error: result.error });
+    }
+
+    res.cookie(COOKIE_NAMES.ADMIN, result.token, getCookieOptions(2 * 60 * 60 * 1000));
+    res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate, max-age=0');
+
+    return res.json({
+        success: true,
+        token: result.token,
+        user: result.user,
+        role: result.role,
+        permissions: getPermissionsForRole(result.role)
+    });
+}
+
+async function setupAdminMfa(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const username = req.user && req.user.username;
+    if (!username || username === 'API_KEY_SERVICE') {
+        return res.status(400).json({ error: 'Interactive operator account required to configure TOTP MFA.' });
+    }
+
+    const action = (req.body && req.body.totpCode) ? 'confirm' : 'init';
+    if (action === 'init') {
+        const secret = generateBase32Secret(20);
+        const otpauthUri = buildOtpAuthUri({ accountName: username, secret });
+        if (isDbMongo()) {
+            await AdminUser.updateOne({ username_lower: username.toLowerCase() }, { $set: { mfa_secret: secret } });
+        } else {
+            const db = getSqliteDb();
+            await db.run('UPDATE admin_users SET mfa_secret = ? WHERE username_lower = ?', [secret, username.toLowerCase()]);
+        }
+        return res.json({ success: true, secret, otpauthUri, message: 'Scan QR or enter secret in authenticator, then confirm with a 6-digit code.' });
+    }
+
+    let op = null;
+    if (isDbMongo()) {
+        op = await AdminUser.findOne({ username_lower: username.toLowerCase() }).lean();
+    } else {
+        op = await getSqliteDb().get('SELECT * FROM admin_users WHERE username_lower = ?', [username.toLowerCase()]);
+    }
+    if (!op || !op.mfa_secret) {
+        return res.status(400).json({ error: 'MFA setup has not been initiated.' });
+    }
+    if (!verifyTotpToken(op.mfa_secret, req.body.totpCode)) {
+        return res.status(400).json({ error: 'Invalid authenticator code.' });
+    }
+
+    if (isDbMongo()) {
+        await AdminUser.updateOne({ username_lower: username.toLowerCase() }, { $set: { mfa_enabled: true } });
+    } else {
+        await getSqliteDb().run('UPDATE admin_users SET mfa_enabled = 1 WHERE username_lower = ?', [username.toLowerCase()]);
+    }
+
+    await logActivity('ADMIN MFA ENABLED', `Operative "${username}" enabled TOTP MFA`, { actor: username, actorRole: req.user.role });
+    return res.json({ success: true, mfaEnabled: true, message: 'TOTP MFA enabled for your administrator account.' });
+}
+
+async function adminLogout(req, res) {
+    if (req.authToken) {
+        await revokeSessionToken(req.authToken);
+    }
+    res.clearCookie(COOKIE_NAMES.ADMIN, { path: '/' });
+    await logActivity('ADMIN LOGOUT', `Operative "${(req.user && req.user.username) || 'Admin'}" signed out`, {
+        actor: (req.user && req.user.username) || 'Admin',
+        ip: extractClientIp(req)
+    });
+    return res.json({ success: true, message: 'Logged out successfully.' });
+}
+
+async function verifyAdminSession(req, res) {
+    return res.json({
+        authenticated: true,
+        user: req.user.username,
+        role: req.user.role,
+        permissions: getPermissionsForRole(req.user.role)
+    });
+}
+
+async function listOperators(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    let rows = [];
+    if (isDbMongo()) {
+        rows = await AdminUser.find({}, { password_hash: 0, mfa_secret: 0 }).sort({ created_at: -1 }).lean();
+        rows = rows.map(mapMongoDoc);
+    } else {
+        rows = await getSqliteDb().all(
+            `SELECT id, username, email, role, mfa_enabled, is_active, last_login_at, created_at FROM admin_users ORDER BY id DESC`
+        );
+    }
+    return res.json({ success: true, operators: rows });
+}
+
+async function createOperator(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const parsed = createOperatorSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0].message });
+    }
+    const { username, email, role, password } = parsed.data;
+    const usernameLower = username.toLowerCase();
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    if (isDbMongo()) {
+        if (await AdminUser.exists({ username_lower: usernameLower })) {
+            return res.status(409).json({ error: 'Operator username already exists.' });
+        }
+        await AdminUser.create({
+            username,
+            username_lower: usernameLower,
+            email: email || null,
+            role,
+            password_hash: passwordHash,
+            mfa_enabled: false,
+            is_active: true
+        });
+    } else {
+        const db = getSqliteDb();
+        if (await db.get('SELECT id FROM admin_users WHERE username_lower = ?', [usernameLower])) {
+            return res.status(409).json({ error: 'Operator username already exists.' });
+        }
+        await db.run(
+            `INSERT INTO admin_users (username, username_lower, email, role, password_hash, is_active) VALUES (?, ?, ?, ?, ?, 1)`,
+            [username, usernameLower, email || null, role, passwordHash]
+        );
+    }
+
+    await logActivity('OPERATOR CREATED', `Created operator "${username}" with role "${role}"`, {
+        actor: req.user.username,
+        actorRole: req.user.role,
+        ip: extractClientIp(req)
+    });
+    return res.status(201).json({ success: true, username, role });
+}
+
+async function getAdminDashboardData(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teams = await getAllTeamsData();
+    const verifiedCount = teams.filter((t) => t.payment_verified === PAYMENT_STATUS.VERIFIED).length;
+    const pendingCount = teams.filter((t) => t.payment_verified === PAYMENT_STATUS.PENDING).length;
+    const rejectedCount = teams.filter((t) => t.payment_verified === PAYMENT_STATUS.REJECTED).length;
+    const participantCount = teams.reduce((sum, t) => sum + ((t.members && t.members.length) || 0), 0);
+
+    return res.json({
+        success: true,
+        teams,
+        stats: {
+            totalTeams: teams.length,
+            verifiedTeams: verifiedCount,
+            pendingTeams: pendingCount,
+            rejectedTeams: rejectedCount,
+            totalParticipants: participantCount
+        }
+    });
+}
+
+async function getTeamByIdAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const team = await findTeamById(req.params.id);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+    const members = await getTeamMembers(team);
+    return res.json({ success: true, team, members });
+}
+
+async function getRegistrationCountAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const count = await getTeamCount();
+    return res.json({ success: true, count });
+}
+
+async function updateTeamCore(teamId, body, actor, ip) {
+    const team = await findTeamById(teamId);
+    if (!team) return { statusCode: 404, error: 'Team not found.' };
+
+    const newTeamName = body.name !== undefined && String(body.name).trim()
+        ? String(body.name).trim()
+        : team.name;
+    const newEvent = body.event !== undefined && String(body.event).trim()
+        ? String(body.event).trim()
+        : team.event;
+    const newDay = body.day !== undefined && String(body.day).trim()
+        ? String(body.day).trim()
+        : team.day;
+    const membersPayload = Array.isArray(body.members) ? body.members : null;
+
+    if (membersPayload !== null) {
+        if (membersPayload.length < TEAM_LIMITS.MIN_MEMBERS || membersPayload.length > TEAM_LIMITS.MAX_MEMBERS) {
+            return { statusCode: 400, error: `Squad must have between ${TEAM_LIMITS.MIN_MEMBERS} and ${TEAM_LIMITS.MAX_MEMBERS} members.` };
+        }
+        for (let idx = 0; idx < membersPayload.length; idx++) {
+            const m = membersPayload[idx];
+            if (!m || !String(m.name || '').trim()) {
+                return { statusCode: 400, error: `Member #${idx + 1} name is required.` };
+            }
+        }
+    }
+
+    if (newTeamName.toLowerCase() !== String(team.name).toLowerCase()) {
+        const collision = await findTeamByName(newTeamName);
+        if (collision && collision.team_id !== team.team_id) {
+            return { statusCode: 409, error: 'Another team already uses that team name.' };
+        }
+    }
+
+    let derivedLeader = null;
+    if (membersPayload && membersPayload.length > 0) {
+        derivedLeader = membersPayload.find((m) => String(m.role || '').toUpperCase() === 'LEADER') || membersPayload[0];
+    }
+    const newTeamEmail = body.email && String(body.email).trim()
+        ? String(body.email).trim().toLowerCase()
+        : (derivedLeader && derivedLeader.email ? String(derivedLeader.email).trim().toLowerCase() : team.email);
+
+    if (isDbMongo()) {
+        await models.Team.updateOne(
+            { team_id: team.team_id },
+            {
+                $set: {
+                    name: newTeamName,
+                    name_lower: newTeamName.toLowerCase(),
+                    email: newTeamEmail,
+                    email_lower: newTeamEmail,
+                    event: newEvent,
+                    day: newDay
+                }
+            }
+        );
+
+        if (membersPayload) {
+            const existingMembers = await models.Member.find({ team_id: team.team_id }).lean();
+            const existingIds = new Set(existingMembers.map((em) => String(em._id)));
+            const keptIds = new Set();
+
+            for (const m of membersPayload) {
+                const rawId = m._id || m.id;
+                const cleanId = rawId ? String(rawId).trim() : '';
+                const cleanName = String(m.name).trim();
+                const cleanEmail = m.email !== undefined && String(m.email).trim()
+                    ? String(m.email).trim().toLowerCase()
+                    : undefined;
+                const cleanPhone = m.phone !== undefined ? String(m.phone).trim() : undefined;
+                const cleanCollege = m.college !== undefined ? String(m.college).trim() : undefined;
+                const cleanRole = String(m.role || '').toUpperCase() === 'LEADER' ? 'LEADER' : 'MEMBER';
+
+                if (cleanId && existingIds.has(cleanId)) {
+                    keptIds.add(cleanId);
+                    const patch = {
+                        name: cleanName,
+                        role: cleanRole
+                    };
+                    if (cleanEmail !== undefined) {
+                        patch.email = cleanEmail;
+                        patch.email_lower = cleanEmail;
+                    }
+                    if (cleanPhone !== undefined) {
+                        patch.phone = cleanPhone;
+                        patch.whatsapp = cleanPhone;
+                    }
+                    if (cleanCollege !== undefined) patch.college = cleanCollege;
+                    if (m.department !== undefined && String(m.department).trim()) patch.department = String(m.department).trim();
+                    if (m.year !== undefined && String(m.year).trim()) patch.year = String(m.year).trim();
+                    if (m.register_no !== undefined) patch.register_no = String(m.register_no).trim();
+
+                    await models.Member.updateOne({ _id: cleanId, team_id: team.team_id }, { $set: patch });
+                } else {
+                    const created = await models.Member.create({
+                        team_id: team.team_id,
+                        name: cleanName,
+                        email: cleanEmail || '',
+                        email_lower: cleanEmail || '',
+                        phone: cleanPhone || '',
+                        whatsapp: cleanPhone || '',
+                        college: cleanCollege || '',
+                        department: m.department ? String(m.department).trim() : 'Cyber Security',
+                        year: m.year ? String(m.year).trim() : '3rd Year',
+                        register_no: m.register_no ? String(m.register_no).trim() : '',
+                        role: cleanRole
+                    });
+                    keptIds.add(String(created._id));
+                }
+            }
+
+            const removedIds = existingMembers
+                .map((em) => String(em._id))
+                .filter((id) => !keptIds.has(id));
+            if (removedIds.length > 0) {
+                await models.Member.deleteMany({ _id: { $in: removedIds }, team_id: team.team_id });
+            }
+        }
+
+        const currentMembers = await models.Member.find({ team_id: team.team_id }).lean();
+        const currentLeader = currentMembers.find((m) => m.role === 'LEADER') || currentMembers[0];
+        await models.Attendance.updateOne(
+            { team_id: team.team_id },
+            {
+                $set: {
+                    team_name: newTeamName,
+                    ...(currentLeader ? { team_leader_name: currentLeader.name, team_leader_phone: currentLeader.phone } : {})
+                }
+            }
+        );
+    } else {
+        const db = getSqliteDb();
+        await db.run(
+            'UPDATE teams SET name = ?, email = ?, event = ?, day = ? WHERE team_id = ?',
+            [newTeamName, newTeamEmail, newEvent, newDay, team.team_id]
+        );
+
+        if (membersPayload) {
+            const existingMembers = await db.all('SELECT * FROM members WHERE team_db_id = ?', [team.id]);
+            const existingById = new Map(existingMembers.map((em) => [String(em.id), em]));
+            const keptIds = new Set();
+
+            for (const m of membersPayload) {
+                const rawId = m.id || m._id;
+                const cleanId = rawId ? String(rawId).trim() : '';
+                const existing = cleanId ? existingById.get(cleanId) : null;
+                const cleanName = String(m.name).trim();
+                const cleanEmail = m.email !== undefined && String(m.email).trim()
+                    ? String(m.email).trim().toLowerCase()
+                    : (existing ? existing.email : '');
+                const cleanPhone = m.phone !== undefined ? String(m.phone).trim() : (existing ? existing.phone : '');
+                const cleanCollege = m.college !== undefined ? String(m.college).trim() : (existing ? existing.college : '');
+                const cleanRole = m.role
+                    ? (String(m.role).toUpperCase() === 'LEADER' ? 'LEADER' : 'MEMBER')
+                    : (existing ? existing.role : 'MEMBER');
+
+                if (existing) {
+                    keptIds.add(String(existing.id));
+                    await db.run(
+                        `UPDATE members SET name = ?, email = ?, phone = ?, whatsapp = ?, college = ?, department = ?, year = ?, register_no = ?, role = ?
+                         WHERE id = ? AND team_db_id = ?`,
+                        [
+                            cleanName,
+                            cleanEmail,
+                            cleanPhone,
+                            cleanPhone,
+                            cleanCollege,
+                            m.department ? String(m.department).trim() : existing.department,
+                            m.year ? String(m.year).trim() : existing.year,
+                            m.register_no !== undefined ? String(m.register_no).trim() : existing.register_no,
+                            cleanRole,
+                            existing.id,
+                            team.id
+                        ]
+                    );
+                } else {
+                    const ins = await db.run(
+                        `INSERT INTO members (team_db_id, name, email, phone, whatsapp, college, department, year, register_no, role)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        [
+                            team.id,
+                            cleanName,
+                            cleanEmail,
+                            cleanPhone,
+                            cleanPhone,
+                            cleanCollege,
+                            m.department ? String(m.department).trim() : 'Cyber Security',
+                            m.year ? String(m.year).trim() : '3rd Year',
+                            m.register_no ? String(m.register_no).trim() : '',
+                            cleanRole
+                        ]
+                    );
+                    keptIds.add(String(ins.lastID));
+                }
+            }
+
+            for (const em of existingMembers) {
+                if (!keptIds.has(String(em.id))) {
+                    await db.run('DELETE FROM members WHERE id = ? AND team_db_id = ?', [em.id, team.id]);
+                }
+            }
+        }
+
+        const currentMembers = await db.all('SELECT * FROM members WHERE team_db_id = ? ORDER BY id ASC', [team.id]);
+        const currentLeader = currentMembers.find((m) => m.role === 'LEADER') || currentMembers[0];
+        await db.run(
+            `UPDATE attendance SET team_name = ?, team_leader_name = COALESCE(?, team_leader_name), team_leader_phone = COALESCE(?, team_leader_phone) WHERE team_id = ?`,
+            [
+                newTeamName,
+                currentLeader ? currentLeader.name : null,
+                currentLeader ? currentLeader.phone : null,
+                team.team_id
+            ]
+        );
+    }
+
+    // Enforce document integrity: invalidate any approved OD letter whenever team/roster details are modified
+    const revoked = await revokeApprovedOdLetters(team.team_id, 'Team or squad roster edited by administrator.', actor);
+    await logActivity('TEAM UPDATED', `Updated details for [${team.team_id}]${revoked ? ' (approved OD auto-revoked)' : ''}`, { actor, ip });
+
+    return { statusCode: 200, success: true, odRevokedCount: revoked, message: 'Team record updated cleanly.' };
+}
+
+async function updateTeamPostHandler(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teamId = req.params.id || (req.body && (req.body.teamId || req.body.team_id));
+    if (!teamId) return res.status(400).json({ error: 'Team ID is required.' });
+    const result = await updateTeamCore(teamId, req.body || {}, req.user.username, extractClientIp(req));
+    return res.status(result.statusCode).json(result.error ? { error: result.error } : result);
+}
+
+async function sendConfirmationEmailToTeam(team, members) {
+    if (!isEmailConfigured() || !team.email) return false;
+    const html = wrapEmailHtml(`
+        ${getEmailHeaderHtml('OFFICIAL REGISTRATION CONFIRMED')}
+        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:24px;color:#e2e8f0;">
+            <h2 style="color:#00ff66;margin-top:0;">Registration & Payment Verified</h2>
+            <p>Congratulations Team <strong>${escapeHtml(team.name)}</strong>!</p>
+            <p>Your registration and UPI payment proof (<code>${escapeHtml(team.transaction_id || '')}</code>) have been verified by administrators.</p>
+            <div style="background:#020617;border:1px solid #334155;border-radius:8px;padding:16px;margin:16px 0;">
+                <p style="margin:4px 0;"><strong>Team ID:</strong> <code style="color:#00ff66;">${escapeHtml(team.team_id)}</code></p>
+                <p style="margin:4px 0;"><strong>Participants:</strong> ${members.length}</p>
+                <p style="margin:4px 0;"><strong>Status:</strong> CONFIRMED</p>
+            </div>
+            <p>Next Step: Sign in to the <strong>Team Portal</strong> with your Team ID and email OTP to request your official On-Duty (OD) letter or manage roster inquiries.</p>
+        </div>
+        ${getEmailFooterHtml(true)}
+    `, `XPLOITX 2027 - Team Confirmed (${team.team_id})`);
+
+    const res = await sendEmail({
+        to: team.email,
+        subject: `XPLOITX 2027 - Payment Verified & Registration Confirmed [${team.team_id}]`,
+        text: `Team ${team.name} (${team.team_id}) payment has been verified! You can now sign in to Team Portal.`,
+        html
+    }).catch(() => ({ success: false }));
+    return Boolean(res && res.success);
+}
+
+async function verifyPaymentAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teamId = req.body && (req.body.teamId || req.body.team_id);
+    if (!teamId) return res.status(400).json({ error: 'Team ID is required.' });
+
+    const team = await findTeamById(teamId);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+    if (team.payment_verified === PAYMENT_STATUS.VERIFIED) {
+        return res.status(400).json({ error: 'Payment is already verified for this team.' });
+    }
+
+    if (isDbMongo()) {
+        await models.Team.updateOne(
+            { team_id: team.team_id },
+            { $set: { payment_verified: PAYMENT_STATUS.VERIFIED, verified_by: req.user.username, verified_at: new Date(), rejection_reason: null } }
+        );
+    } else {
+        await getSqliteDb().run(
+            `UPDATE teams SET payment_verified = 1, verified_by = ?, verified_at = datetime('now'), rejection_reason = NULL WHERE team_id = ?`,
+            [req.user.username, team.team_id]
+        );
+    }
+
+    const members = await getTeamMembers(team);
+    const emailSent = await sendConfirmationEmailToTeam(team, members);
+
+    await sendTeamNotification(team.team_id, 'Payment Verified', 'Your payment proof was approved. Your team registration is officially confirmed!', 'SUCCESS');
+    await logActivity('PAYMENT VERIFIED', `Verified payment for [${team.team_id}] "${team.name}"`, {
+        actor: req.user.username,
+        actorRole: req.user.role,
+        ip: extractClientIp(req)
+    });
+
+    return res.json({
+        success: true,
+        paymentVerified: true,
+        emailSent,
+        message: 'Payment verified and registration confirmed.'
+    });
+}
+
+async function rejectPaymentAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teamId = req.body && (req.body.teamId || req.body.team_id);
+    if (!teamId) return res.status(400).json({ error: 'Team ID is required.' });
+    const reason = String((req.body && req.body.reason) || 'Unable to match UTR / payment proof with bank settlement.').trim();
+
+    const team = await findTeamById(teamId);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+
+    if (isDbMongo()) {
+        await models.Team.updateOne(
+            { team_id: team.team_id },
+            { $set: { payment_verified: PAYMENT_STATUS.REJECTED, rejection_reason: reason, verified_by: req.user.username, verified_at: new Date() } }
+        );
+    } else {
+        await getSqliteDb().run(
+            `UPDATE teams SET payment_verified = -1, rejection_reason = ?, verified_by = ?, verified_at = datetime('now') WHERE team_id = ?`,
+            [reason, req.user.username, team.team_id]
+        );
+    }
+
+    await revokeApprovedOdLetters(team.team_id, 'Payment verification rejected by administrator.', req.user.username);
+    await sendTeamNotification(team.team_id, 'Payment Verification Rejected', `Payment rejected: ${reason}. Re-upload valid proof in Team Portal.`, 'WARNING');
+    await logActivity('PAYMENT REJECTED', `Rejected payment for [${team.team_id}]: ${reason}`, {
+        actor: req.user.username,
+        actorRole: req.user.role,
+        ip: extractClientIp(req)
+    });
+
+    return res.json({ success: true, message: 'Payment marked rejected cleanly.' });
+}
+
+async function restorePaymentAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teamId = req.body && (req.body.teamId || req.body.team_id);
+    if (!teamId) return res.status(400).json({ error: 'Team ID is required.' });
+
+    const team = await findTeamById(teamId);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+
+    if (isDbMongo()) {
+        await models.Team.updateOne(
+            { team_id: team.team_id },
+            { $set: { payment_verified: PAYMENT_STATUS.PENDING, rejection_reason: null } }
+        );
+    } else {
+        await getSqliteDb().run(
+            `UPDATE teams SET payment_verified = 0, rejection_reason = NULL WHERE team_id = ?`,
+            [team.team_id]
+        );
+    }
+
+    await logActivity('PAYMENT RESTORED TO PENDING', `Restored [${team.team_id}] to pending queue`, {
+        actor: req.user.username,
+        actorRole: req.user.role,
+        ip: extractClientIp(req)
+    });
+    return res.json({ success: true, message: 'Team restored to pending payment review queue.' });
+}
+
+async function resendConfirmationAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teamId = req.body && (req.body.teamId || req.body.team_id);
+    if (!teamId) return res.status(400).json({ error: 'Team ID is required.' });
+    const team = await findTeamById(teamId);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+    if (team.payment_verified !== PAYMENT_STATUS.VERIFIED) {
+        return res.status(400).json({ error: 'Cannot resend confirmation for unverified payment.' });
+    }
+    if (!isEmailConfigured()) {
+        return res.status(503).json({ error: 'Email delivery provider is not configured.' });
+    }
+
+    const members = await getTeamMembers(team);
+    const sent = await sendConfirmationEmailToTeam(team, members);
+    if (!sent) return res.status(502).json({ error: 'Failed to dispatch confirmation email.' });
+    return res.json({ success: true, message: 'Confirmation email resent successfully.' });
+}
+
+async function downloadAdminOdPdf(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const team = await findTeamById(req.params.teamId);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+
+    let approved = null;
+    if (isDbMongo()) {
+        approved = await models.OdLetter.findOne({ team_id: team.team_id, status: OD_STATUS.APPROVED }).sort({ created_at: -1 }).lean();
+    } else {
+        approved = await getSqliteDb().get(`SELECT * FROM od_letters WHERE team_id = ? AND status = 'APPROVED' ORDER BY id DESC LIMIT 1`, [team.team_id]);
+    }
+
+    if (!approved) {
+        return res.status(404).json({ error: 'No approved OD letter exists for this team yet. Approve an OD request first.' });
+    }
+
+    const pdfBuffer = await generateODPdfInternal(team, {
+        referenceId: approved.reference_id,
+        issueDate: approved.reviewed_at || approved.created_at,
+        rosterSnapshot: approved.roster_snapshot,
+        appUrl: getAppUrl(req)
+    });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="OD_Letter_${team.team_id}.pdf"`);
+    res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+    return res.send(pdfBuffer);
+}
+
+async function deleteTeamAdmin(req, res) {
+    checkProductionSafety('delete_team', true);
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teamId = req.body && (req.body.teamId || req.body.team_id);
+    if (!teamId) return res.status(400).json({ error: 'Team ID is required.' });
+
+    const team = await findTeamById(teamId);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+
+    if (isDbMongo()) {
+        await Promise.all([
+            models.Member.deleteMany({ team_id: team.team_id }),
+            models.Attendance.deleteMany({ team_id: team.team_id }),
+            models.TeamNotification.deleteMany({ team_id: team.team_id }),
+            models.TeamMessage.deleteMany({ team_id: team.team_id }),
+            models.TeamChangeRequest.deleteMany({ team_id: team.team_id }),
+            models.OdLetter.deleteMany({ team_id: team.team_id }),
+            models.TechnicalAcknowledgement.deleteMany({ team_id: team.team_id }),
+            models.PaymentProofBlob.deleteMany({ team_id: team.team_id }),
+            models.Team.deleteOne({ team_id: team.team_id })
+        ]);
+    } else {
+        const db = getSqliteDb();
+        await db.run('DELETE FROM members WHERE team_db_id = ?', [team.id]);
+        await db.run('DELETE FROM attendance WHERE team_id = ?', [team.team_id]);
+        await db.run('DELETE FROM team_notifications WHERE team_id = ?', [team.team_id]);
+        await db.run('DELETE FROM team_messages WHERE team_id = ?', [team.team_id]);
+        await db.run('DELETE FROM team_change_requests WHERE team_id = ?', [team.team_id]);
+        await db.run('DELETE FROM od_letters WHERE team_id = ?', [team.team_id]);
+        await db.run('DELETE FROM technical_acknowledgements WHERE team_id = ?', [team.team_id]);
+        await db.run('DELETE FROM payment_proof_blobs WHERE team_id = ?', [team.team_id]);
+        await db.run('DELETE FROM teams WHERE team_id = ?', [team.team_id]);
+    }
+
+    await logActivity('TEAM DELETED', `Permanently removed team [${team.team_id}] "${team.name}"`, {
+        actor: req.user.username,
+        actorRole: req.user.role,
+        ip: extractClientIp(req)
+    });
+
+    return res.json({ success: true, message: `Team ${team.team_id} removed.` });
+}
+
+async function listChangeRequestsAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const statusFilter = String((req.query && req.query.status) || 'ALL').trim().toUpperCase();
+    let requests = [];
+
+    if (isDbMongo()) {
+        const q = ['PENDING', 'APPROVED', 'REJECTED'].includes(statusFilter) ? { status: statusFilter } : {};
+        requests = (await models.TeamChangeRequest.find(q).sort({ created_at: -1 }).lean()).map(mapMongoDoc);
+    } else {
+        const db = getSqliteDb();
+        requests = ['PENDING', 'APPROVED', 'REJECTED'].includes(statusFilter)
+            ? await db.all('SELECT * FROM team_change_requests WHERE status = ? ORDER BY id DESC', [statusFilter])
+            : await db.all('SELECT * FROM team_change_requests ORDER BY id DESC');
+        requests = requests.map((r) => ({ ...r, id: String(r.id) }));
+    }
+
+    const formatted = requests.map((r) => {
+        let parsedData = r.requested_data;
+        if (typeof parsedData === 'string') {
+            try { parsedData = JSON.parse(parsedData); } catch { parsedData = {}; }
+        }
+        const summaryParts = [];
+        if (r.request_type) summaryParts.push(`Type: ${r.request_type}`);
+        if (r.target_member_name) summaryParts.push(`Target: ${r.target_member_name}`);
+        if (parsedData && parsedData.teamName) summaryParts.push(`New Team Name: ${parsedData.teamName}`);
+        if (parsedData && parsedData.name) summaryParts.push(`Name: ${parsedData.name}`);
+        if (parsedData && parsedData.email) summaryParts.push(`Email: ${parsedData.email}`);
+        if (parsedData && parsedData.phone) summaryParts.push(`Phone: ${parsedData.phone}`);
+        if (parsedData && parsedData.college) summaryParts.push(`College: ${parsedData.college}`);
+        if (parsedData && parsedData.reason) summaryParts.push(`Reason: ${parsedData.reason}`);
+
+        return {
+            ...r,
+            requested_data: parsedData || {},
+            requested_by_name: r.requester_name || r.requested_by_name || 'Team Leader',
+            details: summaryParts.join(' | ') || String(r.request_type || 'Update')
+        };
+    });
+
+    return res.json({ success: true, requests: formatted });
+}
+
+async function findChangeRequestById(id) {
+    if (isDbMongo()) {
+        return mapMongoDoc(await models.TeamChangeRequest.findById(id).lean().catch(() => null));
+    }
+    const db = getSqliteDb();
+    if (db) {
+        const row = await db.get('SELECT * FROM team_change_requests WHERE id = ?', [id]);
+        return row ? { ...row, id: String(row.id) } : null;
+    }
+    return null;
+}
+
+async function approveChangeRequestAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const cr = await findChangeRequestById(req.params.id);
+    if (!cr) return res.status(404).json({ error: 'Change request not found.' });
+    if (cr.status !== 'PENDING') return res.status(400).json({ error: 'Change request already processed.' });
+
+    const team = await findTeamById(cr.team_id);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+    const members = await getTeamMembers(team);
+
+    let payload = {};
+    try { payload = JSON.parse(cr.requested_data || '{}'); } catch {}
+    const rType = cr.request_type;
+
+    if (rType === 'UPDATE_MEMBER' && cr.target_member_id) {
+        if (isDbMongo()) {
+            await models.Member.updateOne(
+                { _id: cr.target_member_id, team_id: team.team_id },
+                {
+                    $set: {
+                        ...(payload.name ? { name: payload.name } : {}),
+                        ...(payload.email ? { email: String(payload.email).toLowerCase() } : {}),
+                        ...(payload.phone ? { phone: payload.phone } : {}),
+                        ...(payload.college ? { college: payload.college } : {}),
+                        ...(payload.department ? { department: payload.department } : {}),
+                        ...(payload.year ? { year: payload.year } : {}),
+                        ...(payload.register_no ? { register_no: payload.register_no } : {})
+                    }
+                }
+            );
+        } else {
+            const existing = await getSqliteDb().get('SELECT * FROM members WHERE id = ? AND team_db_id = ?', [cr.target_member_id, team.id]);
+            if (existing) {
+                await getSqliteDb().run(
+                    `UPDATE members SET name = ?, email = ?, phone = ?, college = ?, department = ?, year = ?, register_no = ?
+                     WHERE id = ? AND team_db_id = ?`,
+                    [
+                        payload.name || existing.name,
+                        payload.email ? String(payload.email).toLowerCase() : existing.email,
+                        payload.phone || existing.phone,
+                        payload.college || existing.college,
+                        payload.department || existing.department,
+                        payload.year || existing.year,
+                        payload.register_no || existing.register_no,
+                        cr.target_member_id,
+                        team.id
+                    ]
+                );
+            }
+        }
+    } else if (rType === 'ADD_MEMBER') {
+        if (members.length >= TEAM_LIMITS.MAX_MEMBERS) {
+            return res.status(400).json({ error: 'Team already at maximum capacity.' });
+        }
+        const leader = members[0] || {};
+        if (isDbMongo()) {
+            await models.Member.create({
+                team_id: team.team_id,
+                name: payload.name,
+                age: payload.age || 20,
+                email: String(payload.email || '').toLowerCase(),
+                phone: payload.phone || '',
+                whatsapp: payload.whatsapp || payload.phone || '',
+                college: payload.college || leader.college || '',
+                district: payload.district || leader.district || '',
+                department: payload.department || 'Cyber Security',
+                year: payload.year || '3rd Year',
+                register_no: payload.register_no || '',
+                country: payload.country || 'India',
+                role: 'MEMBER'
+            });
+        } else {
+            await getSqliteDb().run(
+                `INSERT INTO members (team_db_id, name, age, email, phone, whatsapp, college, district, department, year, register_no, country, role)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MEMBER')`,
+                [
+                    team.id, payload.name, payload.age || 20, String(payload.email || '').toLowerCase(),
+                    payload.phone || '', payload.whatsapp || payload.phone || '',
+                    payload.college || leader.college || '', payload.district || leader.district || '',
+                    payload.department || 'Cyber Security', payload.year || '3rd Year',
+                    payload.register_no || '', payload.country || 'India'
+                ]
+            );
+        }
+    } else if (rType === 'REMOVE_MEMBER' && cr.target_member_id) {
+        if (members.length <= TEAM_LIMITS.MIN_MEMBERS) {
+            return res.status(400).json({ error: 'Cannot remove final squad member.' });
+        }
+        if (isDbMongo()) {
+            await models.Member.deleteOne({ _id: cr.target_member_id, team_id: team.team_id, role: { $ne: 'LEADER' } });
+        } else {
+            await getSqliteDb().run(`DELETE FROM members WHERE id = ? AND team_db_id = ? AND UPPER(role) != 'LEADER'`, [cr.target_member_id, team.id]);
+        }
+    } else if ((rType === 'UPDATE_TEAM_NAME' || rType === 'TEAM_NAME') && payload.teamName) {
+        const cleanName = String(payload.teamName).trim();
+        if (isDbMongo()) {
+            await models.Team.updateOne({ team_id: team.team_id }, { $set: { name: cleanName, name_lower: cleanName.toLowerCase() } });
+            await models.Attendance.updateOne({ team_id: team.team_id }, { $set: { team_name: cleanName } });
+        } else {
+            await getSqliteDb().run('UPDATE teams SET name = ? WHERE team_id = ?', [cleanName, team.team_id]);
+            await getSqliteDb().run('UPDATE attendance SET team_name = ? WHERE team_id = ?', [cleanName, team.team_id]);
+        }
+    }
+
+    const notes = (req.body && req.body.notes) || '';
+    if (isDbMongo()) {
+        await models.TeamChangeRequest.updateOne(
+            { _id: cr._id || cr.id },
+            { $set: { status: 'APPROVED', admin_notes: notes, reviewed_by: req.user.username, reviewed_at: new Date() } }
+        );
+    } else {
+        await getSqliteDb().run(
+            `UPDATE team_change_requests SET status = 'APPROVED', admin_notes = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?`,
+            [notes, req.user.username, cr.id]
+        );
+    }
+
+    await revokeApprovedOdLetters(team.team_id, `Approved change request #${cr.id} modified squad details.`, req.user.username);
+    await sendTeamNotification(team.team_id, 'Change Request Approved', `Your ${rType} request has been approved and applied.`, 'SUCCESS');
+    await logActivity('CHANGE REQUEST APPROVED', `Approved ${rType} #${cr.id} for [${team.team_id}]`, {
+        actor: req.user.username,
+        actorRole: req.user.role,
+        ip: extractClientIp(req)
+    });
+
+    return res.json({ success: true, status: 'APPROVED' });
+}
+
+async function rejectChangeRequestAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const cr = await findChangeRequestById(req.params.id);
+    if (!cr) return res.status(404).json({ error: 'Change request not found.' });
+    if (cr.status !== 'PENDING') return res.status(400).json({ error: 'Change request already processed.' });
+
+    const notes = String((req.body && (req.body.notes || req.body.reason)) || 'Rejected by administrator.').trim();
+    if (isDbMongo()) {
+        await models.TeamChangeRequest.updateOne(
+            { _id: cr._id || cr.id },
+            { $set: { status: 'REJECTED', admin_notes: notes, reviewed_by: req.user.username, reviewed_at: new Date() } }
+        );
+    } else {
+        await getSqliteDb().run(
+            `UPDATE team_change_requests SET status = 'REJECTED', admin_notes = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?`,
+            [notes, req.user.username, cr.id]
+        );
+    }
+
+    await sendTeamNotification(cr.team_id, 'Change Request Rejected', `Your ${cr.request_type} request was rejected: ${notes}`, 'WARNING');
+    await logActivity('CHANGE REQUEST REJECTED', `Rejected ${cr.request_type} #${cr.id} for [${cr.team_id}]`, {
+        actor: req.user.username,
+        actorRole: req.user.role,
+        ip: extractClientIp(req)
+    });
+    return res.json({ success: true, status: 'REJECTED' });
+}
+
+async function getAdminCommTeams(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teams = await getAllTeamsData();
+    let msgSummary = new Map();
+
+    if (isDbMongo()) {
+        const msgs = await models.TeamMessage.find().sort({ created_at: 1 }).lean();
+        for (const m of msgs) {
+            const entry = msgSummary.get(m.team_id) || { unreadCount: 0, lastMessageAt: null };
+            if (m.sender_type === 'TEAM' && !m.is_read) entry.unreadCount++;
+            entry.lastMessageAt = m.created_at;
+            msgSummary.set(m.team_id, entry);
+        }
+    } else {
+        const msgs = await getSqliteDb().all('SELECT team_id, sender_type, is_read, created_at FROM team_messages ORDER BY id ASC');
+        for (const m of msgs) {
+            const entry = msgSummary.get(m.team_id) || { unreadCount: 0, lastMessageAt: null };
+            if (m.sender_type === 'TEAM' && !m.is_read) entry.unreadCount++;
+            entry.lastMessageAt = m.created_at;
+            msgSummary.set(m.team_id, entry);
+        }
+    }
+
+    const result = teams.map((t) => {
+        const meta = msgSummary.get(t.team_id) || { unreadCount: 0, lastMessageAt: null };
+        return {
+            team_id: t.team_id,
+            name: t.name,
+            email: t.email,
+            payment_verified: t.payment_verified,
+            unread_count: meta.unreadCount,
+            last_message_at: meta.lastMessageAt
+        };
+    });
+
+    return res.json({ success: true, teams: result });
+}
+
+async function getAdminTeamMessages(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teamId = String(req.params.teamId || '').trim().toUpperCase();
+    let rows = [];
+
+    if (isDbMongo()) {
+        rows = (await models.TeamMessage.find({ team_id: teamId }).sort({ created_at: 1 }).lean()).map(mapMongoDoc);
+        await models.TeamMessage.updateMany({ team_id: teamId, sender_type: 'TEAM', is_read: 0 }, { $set: { is_read: 1 } });
+    } else {
+        const db = getSqliteDb();
+        rows = await db.all('SELECT * FROM team_messages WHERE team_id = ? ORDER BY id ASC', [teamId]);
+        await db.run(`UPDATE team_messages SET is_read = 1 WHERE team_id = ? AND sender_type = 'TEAM'`, [teamId]);
+    }
+
+    return res.json({
+        success: true,
+        messages: rows.map((m) => ({ ...m, message_text: decryptMessagePayload(m.message_text) }))
+    });
+}
+
+async function postAdminTeamMessage(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const parsed = teamMessageSchema.safeParse(req.body || {});
+    if (!parsed.success || !parsed.data.teamId) {
+        return res.status(400).json({ error: parsed.success ? 'Team ID is required.' : parsed.error.issues[0].message });
+    }
+
+    const encryptedText = encryptMessagePayload(parsed.data.messageText);
+    const idempotencyKey = parsed.data.idempotencyKey || String(req.headers['x-idempotency-key'] || '').trim() || null;
+
+    if (isDbMongo()) {
+        if (idempotencyKey) {
+            const dup = await models.TeamMessage.findOne({ idempotency_key: idempotencyKey }).lean();
+            if (dup) return res.json({ success: true, duplicate: true, message: { ...mapMongoDoc(dup), message_text: decryptMessagePayload(dup.message_text) } });
+        }
+        const doc = await models.TeamMessage.create({
+            team_id: parsed.data.teamId,
+            sender_type: 'ADMIN',
+            sender_name: req.user.username,
+            sender_role: req.user.role,
+            message_text: encryptedText,
+            category: parsed.data.category,
+            is_read: 0,
+            ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+            created_at: new Date()
+        });
+        await sendTeamNotification(parsed.data.teamId, 'New Message from Organizers', 'You received a new reply in Team Portal Communications.', 'INFO');
+        return res.status(201).json({ success: true, message: { ...mapMongoDoc(doc.toObject()), message_text: parsed.data.messageText } });
+    }
+
+    const db = getSqliteDb();
+    if (idempotencyKey) {
+        const dup = await db.get('SELECT * FROM team_messages WHERE idempotency_key = ?', [idempotencyKey]);
+        if (dup) return res.json({ success: true, duplicate: true, message: { ...dup, message_text: decryptMessagePayload(dup.message_text) } });
+    }
+    const ins = await db.run(
+        `INSERT INTO team_messages (team_id, sender_type, sender_name, sender_role, message_text, category, is_read, idempotency_key)
+         VALUES (?, 'ADMIN', ?, ?, ?, ?, 0, ?)`,
+        [parsed.data.teamId, req.user.username, req.user.role, encryptedText, parsed.data.category, idempotencyKey]
+    );
+    const created = await db.get('SELECT * FROM team_messages WHERE id = ?', [ins.lastID]);
+    await sendTeamNotification(parsed.data.teamId, 'New Message from Organizers', 'You received a new reply in Team Portal Communications.', 'INFO');
+    return res.status(201).json({ success: true, message: { ...created, message_text: parsed.data.messageText } });
+}
+
+async function listAnnouncementsAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const search = String((req.query && req.query.search) || '').trim().toLowerCase();
+
+    let rows = [];
+    if (isDbMongo()) {
+        const [anns, reads] = await Promise.all([
+            models.Announcement.find().sort({ is_urgent: -1, created_at: -1 }).lean(),
+            models.AnnouncementRead.find().lean()
+        ]);
+        const readCounts = new Map();
+        for (const r of reads) {
+            readCounts.set(String(r.announcement_id), (readCounts.get(String(r.announcement_id)) || 0) + 1);
+        }
+        rows = anns.map((a) => ({
+            ...mapMongoDoc(a),
+            read_count: readCounts.get(String(a._id)) || 0
+        }));
+    } else {
+        const db = getSqliteDb();
+        const anns = await db.all('SELECT * FROM announcements ORDER BY is_urgent DESC, id DESC');
+        const reads = await db.all('SELECT announcement_id, COUNT(*) as cnt FROM announcement_reads GROUP BY announcement_id');
+        const readMap = new Map(reads.map((r) => [String(r.announcement_id), r.cnt]));
+        rows = anns.map((a) => ({
+            ...a,
+            id: String(a.id),
+            read_count: readMap.get(String(a.id)) || 0
+        }));
+    }
+
+    if (search) {
+        rows = rows.filter((a) => `${a.title} ${a.content} ${a.category}`.toLowerCase().includes(search));
+    }
+
+    return res.json({ success: true, announcements: rows });
+}
+
+async function getAnnouncementByIdAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const id = String(req.params.id || '').trim();
+    if (isDbMongo()) {
+        const doc = await models.Announcement.findById(id).lean().catch(() => null);
+        if (!doc) return res.status(404).json({ error: 'Announcement not found.' });
+        const reads = await models.AnnouncementRead.find({ announcement_id: String(doc._id) }).lean();
+        return res.json({ success: true, announcement: mapMongoDoc(doc), reads });
+    }
+    const db = getSqliteDb();
+    const row = await db.get('SELECT * FROM announcements WHERE id = ?', [id]);
+    if (!row) return res.status(404).json({ error: 'Announcement not found.' });
+    const reads = await db.all('SELECT * FROM announcement_reads WHERE announcement_id = ?', [id]);
+    return res.json({ success: true, announcement: { ...row, id: String(row.id) }, reads });
+}
+
+async function createAnnouncementAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const parsed = announcementSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+
+    const { title, content, category, targetAudience, isUrgent, idempotencyKey } = parsed.data;
+    const key = idempotencyKey || String(req.headers['x-idempotency-key'] || '').trim() || null;
+
+    if (isDbMongo()) {
+        if (key) {
+            const dup = await models.Announcement.findOne({ idempotency_key: key }).lean();
+            if (dup) return res.json({ success: true, duplicate: true, announcement: mapMongoDoc(dup) });
+        }
+        const doc = await models.Announcement.create({
+            title,
+            content,
+            category,
+            target_audience: targetAudience,
+            author_name: req.user.username,
+            is_urgent: isUrgent ? 1 : 0,
+            ...(key ? { idempotency_key: key } : {}),
+            created_at: new Date()
+        });
+        await logActivity('ANNOUNCEMENT PUBLISHED', `Published announcement "${title}" to ${targetAudience}`, {
+            actor: req.user.username,
+            actorRole: req.user.role,
+            ip: extractClientIp(req)
+        });
+        return res.status(201).json({ success: true, announcement: mapMongoDoc(doc.toObject()) });
+    }
+
+    const db = getSqliteDb();
+    if (key) {
+        const dup = await db.get('SELECT * FROM announcements WHERE idempotency_key = ?', [key]);
+        if (dup) return res.json({ success: true, duplicate: true, announcement: { ...dup, id: String(dup.id) } });
+    }
+    const ins = await db.run(
+        `INSERT INTO announcements (title, content, category, target_audience, author_name, is_urgent, idempotency_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [title, content, category, targetAudience, req.user.username, isUrgent ? 1 : 0, key]
+    );
+    const created = await db.get('SELECT * FROM announcements WHERE id = ?', [ins.lastID]);
+    await logActivity('ANNOUNCEMENT PUBLISHED', `Published announcement "${title}" to ${targetAudience}`, {
+        actor: req.user.username,
+        actorRole: req.user.role,
+        ip: extractClientIp(req)
+    });
+    return res.status(201).json({ success: true, announcement: { ...created, id: String(created.id) } });
+}
+
+async function deleteAnnouncementAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const id = String(req.params.id || '').trim();
+    if (isDbMongo()) {
+        await models.Announcement.deleteOne({ _id: id }).catch(() => {});
+        await models.AnnouncementRead.deleteMany({ announcement_id: id }).catch(() => {});
+    } else {
+        const db = getSqliteDb();
+        await db.run('DELETE FROM announcement_reads WHERE announcement_id = ?', [id]);
+        await db.run('DELETE FROM announcements WHERE id = ?', [id]);
+    }
+    return res.json({ success: true });
+}
+
+async function getActivityLogsAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) {
+        const mem = global.__xploitxMemoryLogs || [];
+        return res.json({ success: true, logs: mem, log: mem.map((r) => r.formatted || `[${r.timestamp || ''}] ${r.action || 'LOG'}: ${r.details || ''}`).join('\n') });
+    }
+    let rows = [];
+    if (isDbMongo()) {
+        rows = (await ActivityLog.find().sort({ created_at: -1 }).limit(200).lean()).map(mapMongoDoc);
+    } else {
+        rows = await getSqliteDb().all('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 200');
+    }
+    const logText = rows.map((r) => r.formatted || `[${r.timestamp || r.created_at || ''}] ${r.action || 'LOG'}: ${r.details || ''}`).join('\n');
+    return res.json({ success: true, logs: rows, log: logText });
+}
+
+async function clearActivityLogsAdmin(req, res) {
+    checkProductionSafety('clear_activity_log', true);
+    if (isDbMongo()) await ActivityLog.deleteMany({});
+    const db = getSqliteDb();
+    if (db) await db.run('DELETE FROM activity_logs');
+    global.__xploitxMemoryLogs = [];
+    await logActivity('AUDIT LOG CLEARED', `Cleared by ${req.user.username}`, { actor: req.user.username, actorRole: req.user.role });
+    return res.json({ success: true });
+}
+
+async function exportDatabaseBackupAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    const teams = await getAllTeamsData();
+    const sanitized = teams.map((t) => ({
+        team_id: t.team_id,
+        name: t.name,
+        email: t.email,
+        event: t.event,
+        participation_type: t.participation_type,
+        transaction_id: t.transaction_id,
+        payment_verified: t.payment_verified,
+        amount_inr: t.amount_inr,
+        created_at: t.created_at,
+        members: (t.members || []).map((m) => ({
+            name: m.name,
+            email: m.email,
+            phone: m.phone,
+            college: m.college,
+            department: m.department,
+            year: m.year,
+            register_no: m.register_no,
+            role: m.role,
+            attendance_status: m.attendance_status
+        }))
+    }));
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="xploitx_registry_backup_${Date.now()}.json"`);
+    res.setHeader('Cache-Control', 'private, no-cache, no-store');
+    return res.json({ exportedAt: new Date().toISOString(), exportedBy: req.user.username, teamCount: sanitized.length, teams: sanitized });
+}
+
+module.exports = {
+    adminLogin,
+    adminVerifyMfa,
+    setupAdminMfa,
+    adminLogout,
+    verifyAdminSession,
+    listOperators,
+    createOperator,
+    getAdminDashboardData,
+    getTeamByIdAdmin,
+    getRegistrationCountAdmin,
+    updateTeamPostHandler,
+    verifyPaymentAdmin,
+    rejectPaymentAdmin,
+    restorePaymentAdmin,
+    resendConfirmationAdmin,
+    downloadAdminOdPdf,
+    deleteTeamAdmin,
+    listChangeRequestsAdmin,
+    approveChangeRequestAdmin,
+    rejectChangeRequestAdmin,
+    getAdminCommTeams,
+    getAdminTeamMessages,
+    postAdminTeamMessage,
+    listAnnouncementsAdmin,
+    getAnnouncementByIdAdmin,
+    createAnnouncementAdmin,
+    deleteAnnouncementAdmin,
+    getActivityLogsAdmin,
+    clearActivityLogsAdmin,
+    exportDatabaseBackupAdmin
+};

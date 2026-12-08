@@ -1,0 +1,7 @@
+# Ignore runtime SQLite databases and logs
+*.db
+*.db-journal
+*.log
+*.txt
+*.json
+!.gitkeep
