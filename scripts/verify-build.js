@@ -44,11 +44,14 @@ for (const rule of (vercelConfig.rewrites || [])) {
 }
 
 // 3. Verify frontend assets & HTML integrity
+const pagesDir = path.join(frontendDir, 'pages');
 const htmlFiles = [
     path.join(frontendDir, 'index.html'),
-    ...fs.readdirSync(path.join(frontendDir, 'pages'))
-        .filter((f) => f.endsWith('.html'))
-        .map((f) => path.join(frontendDir, 'pages', f))
+    ...(fs.existsSync(pagesDir)
+        ? fs.readdirSync(pagesDir)
+            .filter((f) => f.endsWith('.html'))
+            .map((f) => path.join(pagesDir, f))
+        : [])
 ];
 
 const broken = [];
