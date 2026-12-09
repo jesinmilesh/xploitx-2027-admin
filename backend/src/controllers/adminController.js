@@ -4,7 +4,7 @@ const bcrypt = require('bcrypt');
 const { getAppUrl, isEmailConfigured, checkProductionSafety } = require('../config/env');
 const { isDbMongo, getSqliteDb } = require('../config/database');
 const { COOKIE_NAMES, OD_STATUS, PAYMENT_STATUS, ROLES, TEAM_LIMITS } = require('../../../shared/constants');
-const { encryptMessagePayload, decryptMessagePayload } = require('../security/crypto');
+const { buildOdVerificationHash, encryptMessagePayload, decryptMessagePayload } = require('../security/crypto');
 const { escapeHtml } = require('../security/sanitize');
 const { getPermissionsForRole } = require('../security/rbac');
 const { generateBase32Secret, buildOtpAuthUri, verifyTotpToken } = require('../security/mfa');
@@ -20,8 +20,14 @@ const {
     models
 } = require('../services/dataAccess');
 const { AdminUser, ActivityLog } = require('../models/mongooseModels');
-const { generateODPdfInternal, revokeApprovedOdLetters } = require('../services/odService');
+const {
+    generateQrWithLogo,
+    generateODPdfInternal,
+    revokeApprovedOdLetters,
+    buildSnapshotFromMembers
+} = require('../services/odService');
 const { sendEmail, getEmailHeaderHtml, getEmailFooterHtml, wrapEmailHtml } = require('../services/emailService');
+const { generateUniqueOdReferenceId } = require('../utils/idGenerator');
 const { logActivity, sendTeamNotification } = require('../utils/logger');
 const { extractClientIp } = require('../middleware/rateLimiters');
 const {
@@ -488,29 +494,181 @@ async function updateTeamPostHandler(req, res) {
     return res.status(result.statusCode).json(result.error ? { error: result.error } : result);
 }
 
-async function sendConfirmationEmailToTeam(team, members) {
-    if (!isEmailConfigured() || !team.email) return false;
+async function ensureApprovedOdRecordForTeam(team, members, actor = 'Administrator') {
+    let existing = null;
+    if (isDbMongo()) {
+        existing = await models.OdLetter.findOne({ team_id: team.team_id, status: OD_STATUS.APPROVED }).sort({ created_at: -1 }).lean();
+        if (existing) return mapMongoDoc(existing);
+    } else {
+        const db = getSqliteDb();
+        if (db) {
+            existing = await db.get(`SELECT * FROM od_letters WHERE team_id = ? AND status = 'APPROVED' ORDER BY id DESC LIMIT 1`, [team.team_id]);
+            if (existing) return { ...existing, id: String(existing.id) };
+        }
+    }
+
+    const snapshot = buildSnapshotFromMembers(members);
+    let pending = null;
+    if (isDbMongo()) {
+        pending = await models.OdLetter.findOne({ team_id: team.team_id, status: OD_STATUS.PENDING }).sort({ created_at: -1 }).lean();
+    } else if (getSqliteDb()) {
+        pending = await getSqliteDb().get(`SELECT * FROM od_letters WHERE team_id = ? AND status = 'PENDING' ORDER BY id DESC LIMIT 1`, [team.team_id]);
+    }
+
+    const referenceId = (pending && pending.reference_id)
+        ? pending.reference_id
+        : await generateUniqueOdReferenceId(team.team_id);
+    const verificationHash = buildOdVerificationHash({
+        referenceId,
+        teamId: team.team_id,
+        rosterSnapshot: snapshot
+    });
+    const now = new Date();
+
+    if (isDbMongo()) {
+        if (pending) {
+            await models.OdLetter.updateOne(
+                { _id: pending._id },
+                {
+                    $set: {
+                        status: OD_STATUS.APPROVED,
+                        reviewed_by: actor,
+                        reviewed_at: now,
+                        roster_snapshot: snapshot,
+                        verification_hash: verificationHash
+                    }
+                }
+            );
+            return mapMongoDoc(await models.OdLetter.findById(pending._id).lean());
+        }
+        const leader = (members || []).find((m) => String(m.role || '').toUpperCase() === 'LEADER') || (members && members[0]) || {};
+        const created = await models.OdLetter.create({
+            team_id: team.team_id,
+            team_db_id: String(team.id || team._id || ''),
+            reference_id: referenceId,
+            status: OD_STATUS.APPROVED,
+            requested_by_member_id: String(leader.id || leader._id || ''),
+            requested_by_name: leader.name || team.name,
+            requested_by_email: leader.email || team.email,
+            reviewed_by: actor,
+            reviewed_at: now,
+            roster_snapshot: snapshot,
+            verification_hash: verificationHash,
+            requested_at: now,
+            created_at: now
+        });
+        return mapMongoDoc(created.toObject());
+    }
+
+    const db = getSqliteDb();
+    if (db) {
+        if (pending) {
+            await db.run(
+                `UPDATE od_letters
+                 SET status = 'APPROVED', reviewed_by = ?, reviewed_at = datetime('now'),
+                     roster_snapshot = ?, verification_hash = ?
+                 WHERE id = ?`,
+                [actor, snapshot, verificationHash, pending.id]
+            );
+            const row = await db.get('SELECT * FROM od_letters WHERE id = ?', [pending.id]);
+            return row ? { ...row, id: String(row.id) } : null;
+        }
+        const leader = (members || []).find((m) => String(m.role || '').toUpperCase() === 'LEADER') || (members && members[0]) || {};
+        const ins = await db.run(
+            `INSERT INTO od_letters (
+                team_id, team_db_id, reference_id, status, requested_by_member_id, requested_by_name,
+                requested_by_email, reviewed_by, reviewed_at, roster_snapshot, verification_hash
+             ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, datetime('now'), ?, ?)`,
+            [
+                team.team_id, team.id, referenceId,
+                String(leader.id || ''), leader.name || team.name, leader.email || team.email,
+                actor, snapshot, verificationHash
+            ]
+        );
+        const row = await db.get('SELECT * FROM od_letters WHERE id = ?', [ins.lastID]);
+        return row ? { ...row, id: String(row.id) } : null;
+    }
+
+    return {
+        reference_id: referenceId,
+        roster_snapshot: snapshot,
+        verification_hash: verificationHash,
+        reviewed_at: now
+    };
+}
+
+async function sendConfirmationEmailToTeam(team, members, options = {}) {
+    const leader = (members || []).find((m) => String(m.role || '').toUpperCase() === 'LEADER') || (members && members[0]) || null;
+    const leaderEmail = String((leader && leader.email) || team.email || '').trim().toLowerCase();
+    if (!isEmailConfigured() || !leaderEmail) return false;
+
+    const attachments = [];
+    let odRefId = '';
+    try {
+        const odRecord = options.odRecord || await ensureApprovedOdRecordForTeam(team, members, options.actor || 'Administrator');
+        odRefId = (odRecord && odRecord.reference_id) || '';
+        const pdfBuffer = await generateODPdfInternal(
+            { ...team, members },
+            {
+                referenceId: odRefId,
+                issueDate: (odRecord && (odRecord.reviewed_at || odRecord.created_at)) || new Date(),
+                rosterSnapshot: odRecord && odRecord.roster_snapshot,
+                appUrl: options.appUrl
+            }
+        );
+        if (pdfBuffer && Buffer.isBuffer(pdfBuffer)) {
+            attachments.push({
+                filename: `XPLOITX_OD_Letter_${team.team_id}.pdf`,
+                content: pdfBuffer,
+                contentType: 'application/pdf'
+            });
+        }
+    } catch (err) {
+        console.error('[Verify Email OD PDF Error]:', err.message);
+    }
+
+    try {
+        const qrDataUri = await generateQrWithLogo(team.team_id);
+        const qrBase64 = String(qrDataUri || '').replace(/^data:image\/png;base64,/, '');
+        if (qrBase64) {
+            attachments.push({
+                filename: `XPLOITX_QR_Pass_${team.team_id}.png`,
+                content: Buffer.from(qrBase64, 'base64'),
+                contentType: 'image/png'
+            });
+        }
+    } catch (err) {
+        console.error('[Verify Email QR Error]:', err.message);
+    }
+
     const html = wrapEmailHtml(`
-        ${getEmailHeaderHtml('OFFICIAL REGISTRATION CONFIRMED')}
+        ${getEmailHeaderHtml('OFFICIAL REGISTRATION CONFIRMED', options.appUrl)}
         <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:24px;color:#e2e8f0;">
-            <h2 style="color:#00ff66;margin-top:0;">Registration & Payment Verified</h2>
+            <h2 style="color:#00ff66;margin-top:0;">Registration &amp; Payment Verified</h2>
             <p>Congratulations Team <strong>${escapeHtml(team.name)}</strong>!</p>
             <p>Your registration and UPI payment proof (<code>${escapeHtml(team.transaction_id || '')}</code>) have been verified by administrators.</p>
             <div style="background:#020617;border:1px solid #334155;border-radius:8px;padding:16px;margin:16px 0;">
                 <p style="margin:4px 0;"><strong>Team ID:</strong> <code style="color:#00ff66;">${escapeHtml(team.team_id)}</code></p>
                 <p style="margin:4px 0;"><strong>Participants:</strong> ${members.length}</p>
                 <p style="margin:4px 0;"><strong>Status:</strong> CONFIRMED</p>
+                ${odRefId ? `<p style="margin:4px 0;"><strong>OD Reference ID:</strong> <code style="color:#38bdf8;">${escapeHtml(odRefId)}</code></p>` : ''}
             </div>
-            <p>Next Step: Sign in to the <strong>Team Portal</strong> with your Team ID and email OTP to request your official On-Duty (OD) letter or manage roster inquiries.</p>
+            <p><strong>Attached to this email:</strong></p>
+            <ul style="margin:8px 0 16px 20px;color:#cbd5e1;">
+                <li>Official <strong>On-Duty (OD) Letter (PDF)</strong> with your team details</li>
+                <li>Official <strong>Event Check-In QR Code (PNG)</strong> for venue entry</li>
+            </ul>
+            <p>You can also sign in to the <strong>Team Portal</strong> with your Team ID and email OTP anytime.</p>
         </div>
         ${getEmailFooterHtml(true)}
     `, `XPLOITX 2027 - Team Confirmed (${team.team_id})`);
 
     const res = await sendEmail({
-        to: team.email,
-        subject: `XPLOITX 2027 - Payment Verified & Registration Confirmed [${team.team_id}]`,
-        text: `Team ${team.name} (${team.team_id}) payment has been verified! You can now sign in to Team Portal.`,
-        html
+        to: leaderEmail,
+        subject: `XPLOITX 2027 - Payment Verified, OD Letter & QR Pass [${team.team_id}]`,
+        text: `Team ${team.name} (${team.team_id}) payment has been verified! Your official OD Letter PDF and Check-In QR Code are attached.`,
+        html,
+        attachments
     }).catch(() => ({ success: false }));
     return Boolean(res && res.success);
 }
@@ -539,7 +697,15 @@ async function verifyPaymentAdmin(req, res) {
     }
 
     const members = await getTeamMembers(team);
-    const emailSent = await sendConfirmationEmailToTeam(team, members);
+    const odRecord = await ensureApprovedOdRecordForTeam(team, members, req.user.username).catch((err) => {
+        console.error('[Verify Payment OD Record Error]:', err.message);
+        return null;
+    });
+    const emailSent = await sendConfirmationEmailToTeam(team, members, {
+        actor: req.user.username,
+        appUrl: getAppUrl(req),
+        odRecord
+    });
 
     await sendTeamNotification(team.team_id, 'Payment Verified', 'Your payment proof was approved. Your team registration is officially confirmed!', 'SUCCESS');
     await logActivity('PAYMENT VERIFIED', `Verified payment for [${team.team_id}] "${team.name}"`, {
@@ -630,7 +796,10 @@ async function resendConfirmationAdmin(req, res) {
     }
 
     const members = await getTeamMembers(team);
-    const sent = await sendConfirmationEmailToTeam(team, members);
+    const sent = await sendConfirmationEmailToTeam(team, members, {
+        actor: req.user.username,
+        appUrl: getAppUrl(req)
+    });
     if (!sent) return res.status(502).json({ error: 'Failed to dispatch confirmation email.' });
     return res.json({ success: true, message: 'Confirmation email resent successfully.' });
 }
@@ -1137,7 +1306,14 @@ async function deleteAnnouncementAdmin(req, res) {
     return res.json({ success: true });
 }
 
+function isAdministratorUsername(user) {
+    return String((user && user.username) || '').trim().toLowerCase() === 'administrator';
+}
+
 async function getActivityLogsAdmin(req, res) {
+    if (!isAdministratorUsername(req.user)) {
+        return res.status(403).json({ error: 'Access denied: Activity logs are restricted to the Administrator login only.' });
+    }
     if (!isDbMongo() && !getSqliteDb()) {
         const mem = global.__xploitxMemoryLogs || [];
         return res.json({ success: true, logs: mem, log: mem.map((r) => r.formatted || `[${r.timestamp || ''}] ${r.action || 'LOG'}: ${r.details || ''}`).join('\n') });
@@ -1153,6 +1329,9 @@ async function getActivityLogsAdmin(req, res) {
 }
 
 async function clearActivityLogsAdmin(req, res) {
+    if (!isAdministratorUsername(req.user)) {
+        return res.status(403).json({ error: 'Access denied: Activity logs are restricted to the Administrator login only.' });
+    }
     checkProductionSafety('clear_activity_log', true);
     if (isDbMongo()) await ActivityLog.deleteMany({});
     const db = getSqliteDb();

@@ -170,7 +170,7 @@ function createRouter() {
     router.post('/api/admin/restore_payment', verifyAdmin, requirePermission('payments:restore'), adminController.restorePaymentAdmin);
     router.post('/api/admin/resend_confirmation', verifyAdmin, requirePermission('payments:verify'), adminController.resendConfirmationAdmin);
     router.get('/api/admin/od_letter/:teamId', verifyAdmin, requirePermission('od:download'), adminController.downloadAdminOdPdf);
-    router.post('/api/admin/delete_team', verifyAdmin, requireRole(ROLES.SUPER_ADMIN), adminController.deleteTeamAdmin);
+    router.post('/api/admin/delete_team', verifyAdmin, requireRole(ROLES.SUPER_ADMIN, ROLES.ADMIN), adminController.deleteTeamAdmin);
 
     router.get('/api/admin/change-requests', verifyAdmin, requirePermission('change_requests:review'), adminController.listChangeRequestsAdmin);
     router.post('/api/admin/change-requests/:id/approve', verifyAdmin, requirePermission('change_requests:review'), adminController.approveChangeRequestAdmin);

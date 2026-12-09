@@ -6,7 +6,7 @@ const { OD_STATUS, PAYMENT_STATUS, ROLES } = require('../../../shared/constants'
 const { buildOdVerificationHash } = require('../security/crypto');
 const { escapeHtml, escapeRegex } = require('../security/sanitize');
 const { findTeamById, getTeamMembers, mapMongoDoc, models } = require('../services/dataAccess');
-const { generateODPdfInternal, buildSnapshotFromMembers, verifyOdRecordIntegrity } = require('../services/odService');
+const { generateQrWithLogo, generateODPdfInternal, buildSnapshotFromMembers, verifyOdRecordIntegrity } = require('../services/odService');
 const { sendEmail, getEmailHeaderHtml, getEmailFooterHtml, wrapEmailHtml } = require('../services/emailService');
 const { generateUniqueOdReferenceId } = require('../utils/idGenerator');
 const { logActivity, sendTeamNotification } = require('../utils/logger');
@@ -423,20 +423,59 @@ async function approveAdminOdLetter(req, res) {
         ip: extractClientIp(req)
     });
 
-    if (isEmailConfigured() && team.email) {
+    const leader = (members || []).find((m) => String(m.role || '').toUpperCase() === 'LEADER') || (members && members[0]) || null;
+    const leaderEmail = String((leader && leader.email) || team.email || '').trim().toLowerCase();
+    if (isEmailConfigured() && leaderEmail) {
+        const attachments = [];
+        try {
+            const pdfBuffer = await generateODPdfInternal(
+                { ...team, members },
+                {
+                    referenceId: record.reference_id,
+                    issueDate: new Date(),
+                    rosterSnapshot: snapshot,
+                    appUrl: getAppUrl(req)
+                }
+            );
+            if (pdfBuffer && Buffer.isBuffer(pdfBuffer)) {
+                attachments.push({
+                    filename: `XPLOITX_OD_Letter_${team.team_id}.pdf`,
+                    content: pdfBuffer,
+                    contentType: 'application/pdf'
+                });
+            }
+        } catch (err) {
+            console.error('[OD Approval Email PDF Error]:', err.message);
+        }
+
+        try {
+            const qrDataUri = await generateQrWithLogo(team.team_id);
+            const qrBase64 = String(qrDataUri || '').replace(/^data:image\/png;base64,/, '');
+            if (qrBase64) {
+                attachments.push({
+                    filename: `XPLOITX_QR_Pass_${team.team_id}.png`,
+                    content: Buffer.from(qrBase64, 'base64'),
+                    contentType: 'image/png'
+                });
+            }
+        } catch (err) {
+            console.error('[OD Approval Email QR Error]:', err.message);
+        }
+
         await sendEmail({
-            to: team.email,
+            to: leaderEmail,
             subject: `XPLOITX 2027 - Official On-Duty Letter Approved [${record.reference_id}]`,
-            text: `Your On-Duty letter (${record.reference_id}) for Team ${team.name} (${team.team_id}) has been approved. Sign in to Team Portal to download.`,
+            text: `Your On-Duty letter (${record.reference_id}) for Team ${team.name} (${team.team_id}) has been approved. Your OD Letter PDF and Check-In QR Code are attached.`,
             html: wrapEmailHtml(`
-                ${getEmailHeaderHtml('ON-DUTY LETTER APPROVED')}
+                ${getEmailHeaderHtml('ON-DUTY LETTER APPROVED', getAppUrl(req))}
                 <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:24px;color:#e2e8f0;">
                     <h2 style="color:#00ff66;margin-top:0;">Official OD Letter Ready</h2>
                     <p>Team <strong>${escapeHtml(team.name)}</strong> (<code>${team.team_id}</code>) On-Duty Letter request <code>${record.reference_id}</code> has been approved.</p>
-                    <p>You can download your QR-verified PDF from the Team Portal.</p>
+                    <p>Your official <strong>On-Duty (OD) Letter (PDF)</strong> and <strong>Event Check-In QR Code (PNG)</strong> are attached to this email, and are also available in the Team Portal.</p>
                 </div>
                 ${getEmailFooterHtml(true)}
-            `, `XPLOITX 2027 - OD Approved (${record.reference_id})`)
+            `, `XPLOITX 2027 - OD Approved (${record.reference_id})`),
+            attachments
         }).catch(() => {});
     }
 

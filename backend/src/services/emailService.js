@@ -1,8 +1,14 @@
 'use strict';
 
+const dns = require('dns');
 const fs = require('fs');
+const https = require('https');
 const nodemailer = require('nodemailer');
 const { getAppUrl } = require('../config/env');
+
+if (typeof dns.setDefaultResultOrder === 'function') {
+    dns.setDefaultResultOrder('ipv4first');
+}
 
 function getEmailHeaderHtml(subtitle = 'DEPARTMENT OF CYBER SECURITY', appUrl = null) {
     const baseUrl = (appUrl || getAppUrl()).replace(/\/+$/, '');
@@ -95,21 +101,37 @@ async function sendEmail({ to, subject, text, html = null, attachments = [] }) {
             };
             if (formattedAttachments.length > 0) payload.attachment = formattedAttachments;
 
-            const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-                method: 'POST',
-                signal: AbortSignal.timeout(10000),
-                headers: {
-                    'api-key': brevoApiKey,
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify(payload)
+            const bodyStr = JSON.stringify(payload);
+            const { statusCode, data } = await new Promise((resolve, reject) => {
+                const req = https.request('https://api.brevo.com/v3/smtp/email', {
+                    method: 'POST',
+                    family: 4,
+                    timeout: 30000,
+                    headers: {
+                        'api-key': brevoApiKey,
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'Content-Length': Buffer.byteLength(bodyStr)
+                    }
+                }, (res) => {
+                    const chunks = [];
+                    res.on('data', (c) => chunks.push(c));
+                    res.on('end', () => {
+                        const raw = Buffer.concat(chunks).toString('utf8');
+                        let parsed = {};
+                        try { parsed = JSON.parse(raw); } catch {}
+                        resolve({ statusCode: res.statusCode, data: parsed });
+                    });
+                });
+                req.on('timeout', () => req.destroy(new Error('Brevo request timed out')));
+                req.on('error', reject);
+                req.write(bodyStr);
+                req.end();
             });
-            const data = await response.json().catch(() => ({}));
-            if (response.ok) {
+            if (statusCode >= 200 && statusCode < 300) {
                 return { success: true, delivered: true, provider: 'Brevo', messageId: data.messageId || data.id };
             }
-            console.error('[EmailService] Brevo HTTP error:', response.status);
+            console.error('[EmailService] Brevo HTTP error:', statusCode, data.message || data.code || '');
         } catch (err) {
             console.error('[EmailService] Brevo exception:', err.message);
         }
@@ -123,7 +145,7 @@ async function sendEmail({ to, subject, text, html = null, attachments = [] }) {
             }));
             const response = await fetch('https://api.resend.com/emails', {
                 method: 'POST',
-                signal: AbortSignal.timeout(10000),
+                signal: AbortSignal.timeout(30000),
                 headers: {
                     'Authorization': `Bearer ${resendApiKey}`,
                     'Content-Type': 'application/json'
@@ -150,7 +172,7 @@ async function sendEmail({ to, subject, text, html = null, attachments = [] }) {
         try {
             const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
                 method: 'POST',
-                signal: AbortSignal.timeout(10000),
+                signal: AbortSignal.timeout(30000),
                 headers: {
                     'Authorization': `Bearer ${sendgridApiKey}`,
                     'Content-Type': 'application/json'
@@ -194,17 +216,18 @@ async function sendEmail({ to, subject, text, html = null, attachments = [] }) {
             secure: process.env.SMTP_SECURE === 'true' || process.env.SMTP_PORT === '465',
             ...(smtpUser ? { auth: { user: smtpUser, pass: smtpPass } } : {}),
             tls: { rejectUnauthorized: !allowSelfSigned },
-            connectionTimeout: 8000,
-            greetingTimeout: 5000,
-            socketTimeout: 8000
+            family: 4,
+            connectionTimeout: 20000,
+            greetingTimeout: 15000,
+            socketTimeout: 25000
         }
         : {
             service: 'gmail',
             auth: { user: smtpUser, pass: smtpPass },
             tls: { rejectUnauthorized: true },
-            connectionTimeout: 8000,
-            greetingTimeout: 5000,
-            socketTimeout: 8000
+            connectionTimeout: 20000,
+            greetingTimeout: 15000,
+            socketTimeout: 25000
         };
 
     const effectiveFrom = senderEmail ? `"${senderName}" <${senderEmail}>` : `"${senderName}" <no-reply@xploitx.local>`;
