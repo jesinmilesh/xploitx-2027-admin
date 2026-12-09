@@ -228,7 +228,7 @@ async function getAllTeamsData() {
                 attendance_status: att ? att.status : 'ABSENT',
                 entry_time: att ? att.entry_time : null
             };
-        });
+        }).sort((a, b) => String(a.team_id || '').localeCompare(String(b.team_id || ''), undefined, { numeric: true, sensitivity: 'base' }));
     }
 
     const db = getSqliteDb();
@@ -264,7 +264,7 @@ async function getAllTeamsData() {
                 attendance_status: att ? att.status : 'ABSENT',
                 entry_time: att ? att.entry_time : null
             };
-        });
+        }).sort((a, b) => String(a.team_id || '').localeCompare(String(b.team_id || ''), undefined, { numeric: true, sensitivity: 'base' }));
     }
     return [];
 }

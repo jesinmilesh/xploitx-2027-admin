@@ -2173,6 +2173,10 @@
         });
       }
 
+      filtered.sort((a, b) =>
+        String(a.team_id || '').localeCompare(String(b.team_id || ''), undefined, { numeric: true, sensitivity: 'base' })
+      );
+
       renderTable(filtered);
     }
 
