@@ -315,6 +315,20 @@ async function initSqliteSchema(db) {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
 
+    await db.run(`CREATE TABLE IF NOT EXISTS sponsor_inquiries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT,
+        company TEXT,
+        organization TEXT,
+        email TEXT,
+        phone TEXT,
+        tier TEXT,
+        amount TEXT,
+        message TEXT,
+        status TEXT DEFAULT 'NEW',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+
     await db.exec(`
         CREATE INDEX IF NOT EXISTS idx_members_team_db ON members(team_db_id);
         CREATE INDEX IF NOT EXISTS idx_members_email ON members(LOWER(email));

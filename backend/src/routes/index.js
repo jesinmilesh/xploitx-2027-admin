@@ -159,6 +159,7 @@ function createRouter() {
     router.post('/api/admin/operators', verifyAdmin, requireRole(ROLES.SUPER_ADMIN), adminController.createOperator);
 
     router.get('/api/admin/data', verifyAdmin, requirePermission('teams:read'), adminController.getAdminDashboardData);
+    router.get('/api/admin/sponsors', verifyAdmin, requirePermission('teams:read'), adminController.listSponsorsAdmin);
     router.get('/api/team/:id', verifyAdmin, requirePermission('teams:read'), adminController.getTeamByIdAdmin);
     router.get('/api/registration/count', verifyAdmin, requirePermission('teams:read'), adminController.getRegistrationCountAdmin);
 

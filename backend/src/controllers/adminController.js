@@ -1,6 +1,7 @@
 'use strict';
 
 const bcrypt = require('bcrypt');
+const mongoose = require('mongoose');
 const { getAppUrl, isEmailConfigured, checkProductionSafety } = require('../config/env');
 const { isDbMongo, getSqliteDb } = require('../config/database');
 const { COOKIE_NAMES, OD_STATUS, PAYMENT_STATUS, ROLES, TEAM_LIMITS } = require('../../../shared/constants');
@@ -255,6 +256,51 @@ async function getTeamByIdAdmin(req, res) {
     if (!team) return res.status(404).json({ error: 'Team not found.' });
     const members = await getTeamMembers(team);
     return res.json({ success: true, team, members });
+}
+
+async function listSponsorsAdmin(req, res) {
+    if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
+    let items = [];
+
+    if (isDbMongo()) {
+        const db = mongoose.connection.db;
+        const [inquiries, sponsors] = await Promise.all([
+            db.collection('sponsorinquiries').find({}).sort({ created_at: -1, createdAt: -1, _id: -1 }).toArray().catch(() => []),
+            db.collection('sponsors').find({}).sort({ created_at: -1, createdAt: -1, _id: -1 }).toArray().catch(() => [])
+        ]);
+
+        const normalize = (doc, source) => ({
+            ...doc,
+            id: String(doc._id || doc.id || ''),
+            source,
+            company: doc.company || doc.organization || doc.company_name || doc.org || '',
+            contact_name: doc.name || doc.contact_name || doc.full_name || doc.contactPerson || '',
+            email: doc.email || doc.contact_email || '',
+            phone: doc.phone || doc.mobile || doc.contact_phone || '',
+            tier: doc.tier || doc.sponsorship_tier || doc.package || doc.category || '',
+            amount: doc.amount || doc.contribution || doc.budget || '',
+            message: doc.message || doc.notes || doc.details || doc.description || '',
+            status: doc.status || (source === 'SPONSOR' ? 'CONFIRMED' : 'SUBMITTED'),
+            submitted_at: doc.created_at || doc.createdAt || doc.submitted_at || null
+        });
+
+        items = [
+            ...inquiries.map((d) => normalize(d, 'INQUIRY')),
+            ...sponsors.map((d) => normalize(d, 'SPONSOR'))
+        ].sort((a, b) => new Date(b.submitted_at || 0) - new Date(a.submitted_at || 0));
+    } else {
+        const rows = await getSqliteDb().all('SELECT * FROM sponsor_inquiries ORDER BY id DESC');
+        items = rows.map((r) => ({
+            ...r,
+            id: String(r.id),
+            source: 'INQUIRY',
+            company: r.company || r.organization || '',
+            contact_name: r.name || '',
+            submitted_at: r.created_at || null
+        }));
+    }
+
+    return res.json({ success: true, sponsors: items });
 }
 
 async function getRegistrationCountAdmin(req, res) {
@@ -1382,6 +1428,7 @@ module.exports = {
     createOperator,
     getAdminDashboardData,
     getTeamByIdAdmin,
+    listSponsorsAdmin,
     getRegistrationCountAdmin,
     updateTeamPostHandler,
     verifyPaymentAdmin,

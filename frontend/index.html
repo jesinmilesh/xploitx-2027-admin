@@ -447,6 +447,10 @@
           <span class="flex items-center gap-2.5"><i class="fas fa-users text-sm w-4 text-center"></i><span>Participants / Teams</span></span>
           <span id="mob-badge-teams" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-mono font-bold">0</span>
         </button>
+        <button onclick="switchAdminTab('sponsors')" id="mob-nav-sponsors" type="button" class="sb-nav-item">
+          <span class="flex items-center gap-2.5"><i class="fas fa-handshake text-sm w-4 text-center"></i><span>Sponsors</span></span>
+          <span id="mob-badge-sponsors" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-mono font-bold">0</span>
+        </button>
         <button onclick="switchAdminTab('audit')" id="mob-nav-audit" type="button" class="sb-nav-item">
           <span class="flex items-center gap-2.5"><i class="fas fa-shield-halved text-sm w-4 text-center"></i><span>Audit Logs</span></span>
         </button>
@@ -501,6 +505,15 @@
               <span>Participants / Teams</span>
             </span>
             <span id="sb-badge-teams" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-mono font-bold border border-slate-200">0</span>
+          </button>
+
+          <!-- 2b. Sponsors -->
+          <button onclick="switchAdminTab('sponsors')" id="nav-tab-sponsors" type="button" class="sb-nav-item">
+            <span class="flex items-center gap-2.5">
+              <i class="fas fa-handshake text-sm w-4 text-center"></i>
+              <span>Sponsors</span>
+            </span>
+            <span id="sb-badge-sponsors" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-mono font-bold border border-slate-200">0</span>
           </button>
 
           <!-- 3. Audit Logs -->
@@ -1485,6 +1498,61 @@
           </div>
         </section>
 
+        <!-- ==================== VIEW 7: SPONSORS & SPONSOR FORM SUBMISSIONS ==================== -->
+        <section id="view-sponsors" class="hidden space-y-6">
+          <div class="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div class="flex items-center gap-3">
+                <span class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-base">
+                  <i class="fas fa-handshake"></i>
+                </span>
+                <div>
+                  <h2 class="font-display text-lg font-extrabold text-slate-950">Sponsors &amp; Form Submissions</h2>
+                  <p class="text-xs text-slate-500">All sponsors and sponsorship inquiries submitted via the portal form.</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="loadAdminSponsors()" type="button" class="filter-btn text-xs">
+                  <i class="fas fa-sync-alt"></i> Refresh
+                </button>
+              </div>
+            </div>
+
+            <div class="relative w-full">
+              <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input aria-label="Search sponsors"
+                type="text"
+                id="admin-sponsor-search-input"
+                placeholder="Search by company, contact name, email, phone, or tier..."
+                oninput="renderSponsorsTable()"
+                class="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-[#00D979] focus:ring-2 focus:ring-[#00D979]/20 transition"
+              />
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200/90 rounded-xl">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider font-bold text-[11px]">
+                    <th class="py-3 px-4">#</th>
+                    <th class="py-3 px-4">Company / Organization</th>
+                    <th class="py-3 px-4">Contact Person</th>
+                    <th class="py-3 px-4">Email &amp; Phone</th>
+                    <th class="py-3 px-4">Tier / Amount</th>
+                    <th class="py-3 px-4">Message / Details</th>
+                    <th class="py-3 px-4">Status</th>
+                    <th class="py-3 px-4">Submitted</th>
+                  </tr>
+                </thead>
+                <tbody id="sponsors-table-body" class="divide-y divide-slate-100 bg-white">
+                  <tr>
+                    <td colspan="8" class="py-12 text-center text-slate-400">Loading sponsors...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
       </main>
 
     </div>
@@ -1736,7 +1804,7 @@
         tabId = 'dashboard';
       }
       window.activeAdminTab = tabId;
-      const tabs = ['dashboard', 'teams', 'announcements', 'messages', 'requests', 'audit'];
+      const tabs = ['dashboard', 'teams', 'sponsors', 'announcements', 'messages', 'requests', 'audit'];
       
       tabs.forEach(t => {
         const btn = document.getElementById(`nav-tab-${t}`);
@@ -1759,6 +1827,8 @@
         renderDashboardOverview();
       } else if (tabId === 'teams') {
         applyFilters();
+      } else if (tabId === 'sponsors') {
+        loadAdminSponsors();
       } else if (tabId === 'messages') {
         refreshCommunications();
       } else if (tabId === 'requests') {
@@ -1876,6 +1946,7 @@
 
           // Initial data loads
           await loadData();
+          loadAdminSponsors();
           if (isAdministratorUser()) {
             loadAdminActivityLogs();
           }
@@ -1943,6 +2014,7 @@
     // Refresh all telemetry
     function refreshAllTelemetry() {
       loadData();
+      loadAdminSponsors();
       if (isAdministratorUser()) {
         loadAdminActivityLogs();
       }
@@ -1972,6 +2044,77 @@
       } catch (e) {
         console.warn('Error loading teams data:', e);
       }
+    }
+
+    window.sponsorsData = [];
+
+    async function loadAdminSponsors() {
+      if (!inMemoryAdminToken) return;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/admin/sponsors`, {
+          headers: { 'Authorization': 'Bearer ' + inMemoryAdminToken }
+        });
+        if (res.ok) {
+          const payload = await res.json();
+          window.sponsorsData = Array.isArray(payload.sponsors) ? payload.sponsors : [];
+          const sbBadge = document.getElementById('sb-badge-sponsors');
+          const mobBadge = document.getElementById('mob-badge-sponsors');
+          if (sbBadge) sbBadge.innerText = window.sponsorsData.length;
+          if (mobBadge) mobBadge.innerText = window.sponsorsData.length;
+          renderSponsorsTable();
+        }
+      } catch (e) {
+        console.warn('Error loading sponsors:', e);
+      }
+    }
+
+    function renderSponsorsTable() {
+      const tbody = document.getElementById('sponsors-table-body');
+      if (!tbody) return;
+      const queryEl = document.getElementById('admin-sponsor-search-input');
+      const query = queryEl ? queryEl.value.toLowerCase().trim() : '';
+      let list = [...(window.sponsorsData || [])];
+      if (query) {
+        list = list.filter((s) =>
+          `${s.company || ''} ${s.contact_name || ''} ${s.email || ''} ${s.phone || ''} ${s.tier || ''} ${s.message || ''}`
+            .toLowerCase()
+            .includes(query)
+        );
+      }
+      if (list.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="py-12 text-center text-slate-400 text-xs">
+              <i class="fas fa-handshake text-slate-300 text-2xl mb-2 block"></i>
+              No sponsor form submissions found yet.
+            </td>
+          </tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map((s, idx) => {
+        const submittedStr = s.submitted_at ? new Date(s.submitted_at).toLocaleString('en-IN') : '-';
+        const statusUpper = String(s.status || 'SUBMITTED').toUpperCase();
+        const statusClass = statusUpper === 'CONFIRMED' || statusUpper === 'APPROVED'
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          : 'bg-blue-50 text-blue-700 border-blue-200';
+        const tierParts = [s.tier, s.amount].filter(Boolean).join(' • ') || '-';
+        return `
+          <tr class="hover:bg-slate-50/70 transition">
+            <td class="py-3 px-4 font-mono text-slate-500">${idx + 1}</td>
+            <td class="py-3 px-4 font-bold text-slate-900">${escapeHtml(s.company || '-')}</td>
+            <td class="py-3 px-4 text-slate-800">${escapeHtml(s.contact_name || '-')}</td>
+            <td class="py-3 px-4">
+              <div class="text-slate-800">${escapeHtml(s.email || '-')}</div>
+              <div class="text-[11px] text-slate-500 font-mono">${escapeHtml(s.phone || '')}</div>
+            </td>
+            <td class="py-3 px-4 font-semibold text-slate-700">${escapeHtml(tierParts)}</td>
+            <td class="py-3 px-4 text-slate-600 max-w-[260px] break-words">${escapeHtml(s.message || '-')}</td>
+            <td class="py-3 px-4">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase ${statusClass}">${escapeHtml(statusUpper)}</span>
+            </td>
+            <td class="py-3 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">${escapeHtml(submittedStr)}</td>
+          </tr>`;
+      }).join('');
     }
 
     function updateStatsCards() {
