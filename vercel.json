@@ -3,6 +3,11 @@
   "version": 2,
   "outputDirectory": "frontend",
   "cleanUrls": false,
+  "git": {
+    "deploymentEnabled": {
+      "main": true
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

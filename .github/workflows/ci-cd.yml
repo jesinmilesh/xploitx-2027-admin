@@ -1,0 +1,131 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    name: Syntax, Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run syntax verification
+        run: npm run lint:syntax
+
+      - name: Run build verification
+        run: npm run build
+
+      - name: Run unit and integration tests
+        env:
+          NODE_ENV: test
+          ALLOW_SQLITE_IN_TEST: 'true'
+        run: npm test
+
+      - name: Run API & OD PDF smoke check
+        env:
+          NODE_ENV: test
+          ALLOW_SQLITE_IN_TEST: 'true'
+          JWT_SECRET: ci_test_jwt_secret_2027
+          ADMIN_PASS_ADMINISTRATOR: Admin@XCTF27#
+          ADMIN_PASS_ASHISH: XploitX@Ashish
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const http = require("http");
+            process.env.SQLITE_DB_PATH = "/tmp/ci_xploitx.db";
+            try { fs.unlinkSync(process.env.SQLITE_DB_PATH); } catch {}
+            const { initialiseDatabase, closeDatabases } = require("./backend/src/config/database");
+            const { createApp } = require("./backend/src/app");
+            const { generateODPdfInternal } = require("./backend/src/services/odService");
+            (async () => {
+              await initialiseDatabase({ force: true });
+              const app = createApp();
+              const server = http.createServer(app);
+              await new Promise((r) => server.listen(0, "127.0.0.1", r));
+              const port = server.address().port;
+              const health = await fetch(`http://127.0.0.1:${port}/api/health`);
+              if (health.status !== 200) throw new Error("Health check failed");
+              const ashishRes = await fetch(`http://127.0.0.1:${port}/api/admin/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username: "Ashish", password: process.env.ADMIN_PASS_ASHISH })
+              });
+              const ashishJson = await ashishRes.json();
+              if (!ashishJson.token) throw new Error("Ashish login failed");
+              const forbiddenLogs = await fetch(`http://127.0.0.1:${port}/api/admin/activity-log`, {
+                headers: { Authorization: "Bearer " + ashishJson.token }
+              });
+              if (forbiddenLogs.status !== 403) throw new Error("Expected 403 for non-Administrator logs");
+              const adminRes = await fetch(`http://127.0.0.1:${port}/api/admin/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username: "Administrator", password: process.env.ADMIN_PASS_ADMINISTRATOR })
+              });
+              const adminJson = await adminRes.json();
+              if (!adminJson.token) throw new Error("Administrator login failed");
+              const allowedLogs = await fetch(`http://127.0.0.1:${port}/api/admin/activity-log`, {
+                headers: { Authorization: "Bearer " + adminJson.token }
+              });
+              if (allowedLogs.status !== 200) throw new Error("Expected 200 for Administrator logs");
+              const pdf = await generateODPdfInternal({
+                team_id: "XCTF-27-CI",
+                name: "CI Squad",
+                members: [{ name: "Leader", role: "LEADER", college: "PEC", year: "3rd Year" }]
+              });
+              if (!Buffer.isBuffer(pdf) || pdf.length < 1000) throw new Error("OD PDF generation failed");
+              server.close();
+              await closeDatabases();
+              console.log("CI smoke checks passed!");
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
+
+  deploy:
+    name: Deploy to Vercel Production
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy via Vercel CLI (when VERCEL_TOKEN is configured)
+        if: ${{ secrets.VERCEL_TOKEN != '' && secrets.VERCEL_ORG_ID != '' && secrets.VERCEL_PROJECT_ID != '' }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          npm install -g vercel@latest
+          vercel pull --yes --environment=production --token=$VERCEL_TOKEN
+          vercel build --prod --token=$VERCEL_TOKEN
+          vercel deploy --prebuilt --prod --token=$VERCEL_TOKEN
+
+      - name: Trigger Vercel Deploy Hook (fallback if VERCEL_DEPLOY_HOOK_URL is configured)
+        if: ${{ secrets.VERCEL_TOKEN == '' && secrets.VERCEL_DEPLOY_HOOK_URL != '' }}
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: curl -fsS -X POST "$VERCEL_DEPLOY_HOOK_URL"
+
+      - name: Check deployment configuration
+        if: ${{ secrets.VERCEL_TOKEN == '' && secrets.VERCEL_DEPLOY_HOOK_URL == '' }}
+        run: |
+          echo "No VERCEL_TOKEN or VERCEL_DEPLOY_HOOK_URL secret set in GitHub Actions."
+          echo "If Vercel Git integration is connected to main, Vercel will auto-deploy directly."
+          echo "To deploy via GitHub Actions, add VERCEL_TOKEN, VERCEL_ORG_ID, and VERCEL_PROJECT_ID (or VERCEL_DEPLOY_HOOK_URL) in GitHub Repository Secrets."
