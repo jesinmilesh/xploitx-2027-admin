@@ -392,9 +392,124 @@ function verifyOdRecordIntegrity(letterRecord) {
     return expected === letterRecord.verification_hash;
 }
 
+async function generateRulesPdfInternal() {
+    return await new Promise((resolve, reject) => {
+        try {
+            const doc = new PDFDocument({ size: 'A4', margin: 45 });
+            const chunks = [];
+            doc.on('data', (c) => chunks.push(c));
+            doc.on('end', () => resolve(Buffer.concat(chunks)));
+
+            const leftX = 45;
+            const rightX = 550;
+            const contentWidth = rightX - leftX; // 505
+
+            // Top Header with PEC Logo (left) and XploitX Logo (right)
+            const pecLogoPath = resolveLogoAsset('PEC Logo.png');
+            const xploitxLogoPath = resolveLogoAsset('xploitx_logo.png');
+            const headerY = 28;
+
+            if (pecLogoPath) {
+                try {
+                    doc.image(pecLogoPath, leftX, headerY, { width: 58, height: 58 });
+                } catch {}
+            }
+            if (xploitxLogoPath) {
+                try {
+                    doc.image(xploitxLogoPath, rightX - 120, headerY + 4, { fit: [120, 50], align: 'right', valign: 'center' });
+                } catch {}
+            }
+
+            doc.font('Helvetica-Bold').fontSize(13).fillColor('#0b1f3a')
+                .text('PRATHYUSHA ENGINEERING COLLEGE', leftX + 66, headerY + 8, { width: contentWidth - 194, align: 'center' });
+            doc.font('Helvetica-Bold').fontSize(9).fillColor('#334155')
+                .text('AN AUTONOMOUS INSTITUTION', leftX + 66, headerY + 26, { width: contentWidth - 194, align: 'center' });
+            doc.font('Helvetica').fontSize(9).fillColor('#475569')
+                .text('Department of Cybersecurity', leftX + 66, headerY + 40, { width: contentWidth - 194, align: 'center' });
+
+            doc.moveTo(leftX, 98).lineTo(rightX, 98).lineWidth(1).strokeColor('#cbd5e1').stroke();
+
+            // Title & Subtitle
+            let y = 114;
+            doc.font('Helvetica-Bold').fontSize(22).fillColor('#0b1f3a')
+                .text('XPLOITX 2.0 \u2014 CTF Rules', leftX, y, { width: contentWidth });
+            y += 28;
+            doc.font('Helvetica').fontSize(11).fillColor('#1e293b')
+                .text('24 hours  |  Solo or team of up to 4', leftX, y, { width: contentWidth });
+            y += 24;
+
+            const sections = [
+                {
+                    title: 'DO',
+                    color: '#02779e',
+                    items: [
+                        'Play only on the official platform and the targets given.',
+                        'Work only with your own team (max 4 people).',
+                        'Submit flags only on the platform.',
+                        'Report bugs and problems to the organizers.',
+                        'Be respectful to everyone.'
+                    ]
+                },
+                {
+                    title: "DON'T",
+                    color: '#b91c1c',
+                    items: [
+                        "Don't share flags or solutions with other teams.",
+                        "Don't attack the platform, website or other people's devices.",
+                        "Don't use DoS, flooding or heavy brute force.",
+                        "Don't use another team's account.",
+                        "Don't cheat. It means disqualification."
+                    ]
+                },
+                {
+                    title: 'ADDITIONAL RULES',
+                    color: '#0b2545',
+                    items: [
+                        "Judges' decision are final.",
+                        'Usage of AI is allowed, but usage of MCP servers is not allowed.',
+                        'If participants leave halfway in the event, the certificates will not be provided.',
+                        'If you face any issues raise the complaints to the coordinators immediately, complaints raised after the event concludes will not be considered.'
+                    ]
+                }
+            ];
+
+            for (const sec of sections) {
+                doc.save();
+                doc.rect(leftX, y, contentWidth, 24).fill(sec.color);
+                doc.restore();
+                doc.font('Helvetica-Bold').fontSize(12).fillColor('#ffffff')
+                    .text(sec.title, leftX + 10, y + 6, { width: contentWidth - 20 });
+                y += 32;
+
+                doc.font('Helvetica').fontSize(10.5).fillColor('#0f172a');
+                for (const item of sec.items) {
+                    doc.circle(leftX + 10, y + 5.5, 2.2).fill('#0f172a');
+                    const h = doc.heightOfString(item, { width: contentWidth - 24, lineGap: 2 });
+                    doc.text(item, leftX + 20, y, { width: contentWidth - 24, lineGap: 2 });
+                    y += h + 7;
+                }
+                y += 10;
+            }
+
+            // Bottom Callout Box
+            y += 8;
+            doc.save();
+            doc.rect(leftX, y, contentWidth, 34).fillAndStroke('#fde8e8', '#dc2626');
+            doc.restore();
+            doc.font('Helvetica-Bold').fontSize(12).fillColor('#b91c1c')
+                .text('Not sure? STOP and ASK the organizers.', leftX, y + 10, { width: contentWidth, align: 'center' });
+
+            doc.end();
+        } catch (err) {
+            reject(err);
+        }
+    });
+}
+
 module.exports = {
     generateQrWithLogo,
     generateODPdfInternal,
+    generateRulesPdfInternal,
     revokeApprovedOdLetters,
     buildSnapshotFromMembers,
     verifyOdRecordIntegrity

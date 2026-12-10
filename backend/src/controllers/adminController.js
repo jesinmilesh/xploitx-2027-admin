@@ -24,6 +24,7 @@ const { AdminUser, ActivityLog } = require('../models/mongooseModels');
 const {
     generateQrWithLogo,
     generateODPdfInternal,
+    generateRulesPdfInternal,
     revokeApprovedOdLetters,
     buildSnapshotFromMembers
 } = require('../services/odService');
@@ -687,6 +688,19 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
         console.error('[Verify Email QR Error]:', err.message);
     }
 
+    try {
+        const rulesPdfBuffer = await generateRulesPdfInternal();
+        if (rulesPdfBuffer && Buffer.isBuffer(rulesPdfBuffer)) {
+            attachments.push({
+                filename: 'XPLOITX_2_0_CTF_Rules.pdf',
+                content: rulesPdfBuffer,
+                contentType: 'application/pdf'
+            });
+        }
+    } catch (err) {
+        console.error('[Verify Email Rules PDF Error]:', err.message);
+    }
+
     const sortedMembers = [...(members || [])].sort((a, b) => {
         const aLead = String(a.role || '').toUpperCase() === 'LEADER' ? 0 : 1;
         const bLead = String(b.role || '').toUpperCase() === 'LEADER' ? 0 : 1;
@@ -746,6 +760,7 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
             <ul style="margin:6px 0 14px 20px;color:#cbd5e1;">
                 <li>Official <strong>On-Duty (OD) Letter (PDF)</strong></li>
                 <li>Official <strong>Attendance Check-In QR Code (PNG)</strong></li>
+                <li>Official <strong>XploitX 2.0 CTF Rules (PDF)</strong></li>
             </ul>
             <p>Thank you for participating in <strong>XploitX 2.0 Beta CTF</strong>.</p>
             <p>We look forward to welcoming your team and wish you the very best for the competition!</p>
@@ -785,7 +800,7 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
         'Further information regarding the event, rules, guidelines, reporting time, and other instructions will be communicated to you through email.',
         'Please keep this email for your future reference and ensure that all team members are informed about the event details.',
         '',
-        'Attached: Official On-Duty (OD) Letter (PDF) and Attendance Check-In QR Code (PNG).',
+        'Attached: Official On-Duty (OD) Letter (PDF), Attendance Check-In QR Code (PNG), and XploitX 2.0 CTF Rules (PDF).',
         '',
         'Thank you for participating in XploitX 2.0 Beta CTF.',
         'We look forward to welcoming your team and wish you the very best for the competition!',

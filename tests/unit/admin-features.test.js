@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { generateODPdfInternal, generateQrWithLogo } = require('../../backend/src/services/odService');
+const { generateODPdfInternal, generateRulesPdfInternal, generateQrWithLogo } = require('../../backend/src/services/odService');
 
 test('generateODPdfInternal generates a valid PDF buffer for 3 members', async () => {
     const buf = await generateODPdfInternal(
@@ -30,4 +30,11 @@ test('generateQrWithLogo returns a PNG data URI', async () => {
     assert.ok(uri.startsWith('data:image/png;base64,'));
     const raw = Buffer.from(uri.replace(/^data:image\/png;base64,/, ''), 'base64');
     assert.ok(raw.length > 100);
+});
+
+test('generateRulesPdfInternal generates a valid Rules PDF buffer', async () => {
+    const buf = await generateRulesPdfInternal();
+    assert.ok(Buffer.isBuffer(buf));
+    assert.ok(buf.length > 1000);
+    assert.equal(buf.subarray(0, 5).toString('utf8'), '%PDF-');
 });
