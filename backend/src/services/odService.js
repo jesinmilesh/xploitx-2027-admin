@@ -407,68 +407,70 @@ async function generateRulesPdfInternal() {
             // Top Header with PEC Logo (left) and XploitX Logo (right)
             const pecLogoPath = resolveLogoAsset('PEC Logo.png');
             const xploitxLogoPath = resolveLogoAsset('xploitx_logo.png');
-            const headerY = 28;
+            const headerY = 26;
 
             if (pecLogoPath) {
                 try {
-                    doc.image(pecLogoPath, leftX, headerY, { width: 58, height: 58 });
+                    doc.image(pecLogoPath, leftX, headerY, { width: 60, height: 60 });
                 } catch {}
             }
             if (xploitxLogoPath) {
                 try {
-                    doc.image(xploitxLogoPath, rightX - 120, headerY + 4, { fit: [120, 50], align: 'right', valign: 'center' });
+                    doc.image(xploitxLogoPath, rightX - 108, headerY + 5, { fit: [108, 50], align: 'right', valign: 'center' });
                 } catch {}
             }
 
-            doc.font('Helvetica-Bold').fontSize(13).fillColor('#0b1f3a')
-                .text('PRATHYUSHA ENGINEERING COLLEGE', leftX + 66, headerY + 8, { width: contentWidth - 194, align: 'center' });
-            doc.font('Helvetica-Bold').fontSize(9).fillColor('#334155')
-                .text('AN AUTONOMOUS INSTITUTION', leftX + 66, headerY + 26, { width: contentWidth - 194, align: 'center' });
-            doc.font('Helvetica').fontSize(9).fillColor('#475569')
-                .text('Department of Cybersecurity', leftX + 66, headerY + 40, { width: contentWidth - 194, align: 'center' });
+            const centerBoxX = leftX + 64;
+            const centerBoxW = contentWidth - 176; // 329px centered between logos
+            doc.font('Helvetica-Bold').fontSize(14.5).fillColor('#0b1f3a')
+                .text('PRATHYUSHA ENGINEERING COLLEGE', centerBoxX, headerY + 4, { width: centerBoxW, align: 'center' });
+            doc.font('Helvetica-Bold').fontSize(10).fillColor('#1e293b')
+                .text('AN AUTONOMOUS INSTITUTION', centerBoxX, headerY + 24, { width: centerBoxW, align: 'center' });
+            doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#02779e')
+                .text('Department of Cybersecurity', centerBoxX, headerY + 40, { width: centerBoxW, align: 'center' });
 
             doc.moveTo(leftX, 98).lineTo(rightX, 98).lineWidth(1).strokeColor('#cbd5e1').stroke();
 
-            // Title & Subtitle
-            let y = 114;
+            // Title & Subtitle (Centered)
+            let y = 112;
             doc.font('Helvetica-Bold').fontSize(22).fillColor('#0b1f3a')
-                .text('XPLOITX 2.0 \u2014 CTF Rules', leftX, y, { width: contentWidth });
+                .text('XPLOITX 2.0 \u2014 CTF Rules', leftX, y, { width: contentWidth, align: 'center' });
             y += 28;
-            doc.font('Helvetica').fontSize(11).fillColor('#1e293b')
-                .text('24 hours  |  Solo or team of up to 4', leftX, y, { width: contentWidth });
-            y += 24;
+            doc.font('Helvetica-Bold').fontSize(11.5).fillColor('#334155')
+                .text('24 hours  |  Solo or team of up to 4', leftX, y, { width: contentWidth, align: 'center' });
+            y += 26;
 
             const sections = [
                 {
                     title: 'DO',
                     color: '#02779e',
                     items: [
-                        'Play only on the official platform and the targets given.',
-                        'Work only with your own team (max 4 people).',
-                        'Submit flags only on the platform.',
-                        'Report bugs and problems to the organizers.',
-                        'Be respectful to everyone.'
+                        [['Play only on the ', false], ['official platform', true], [' and the targets given.', false]],
+                        [['Work only with your ', false], ['own team (max 4 people)', true], ['.', false]],
+                        [['Submit flags ', false], ['only on the platform', true], ['.', false]],
+                        [['Report bugs and problems to the ', false], ['organizers', true], ['.', false]],
+                        [['Be ', false], ['respectful', true], [' to everyone.', false]]
                     ]
                 },
                 {
                     title: "DON'T",
                     color: '#b91c1c',
                     items: [
-                        "Don't share flags or solutions with other teams.",
-                        "Don't attack the platform, website or other people's devices.",
-                        "Don't use DoS, flooding or heavy brute force.",
-                        "Don't use another team's account.",
-                        "Don't cheat. It means disqualification."
+                        [["Don't share ", false], ['flags or solutions', true], [' with other teams.', false]],
+                        [["Don't attack the ", false], ["platform, website or other people's devices", true], ['.', false]],
+                        [["Don't use ", false], ['DoS, flooding or heavy brute force', true], ['.', false]],
+                        [["Don't use ", false], ["another team's account", true], ['.', false]],
+                        [["Don't cheat. ", false], ['It means disqualification.', true]]
                     ]
                 },
                 {
                     title: 'ADDITIONAL RULES',
                     color: '#0b2545',
                     items: [
-                        "Judges' decision are final.",
-                        'Usage of AI is allowed, but usage of MCP servers is not allowed.',
-                        'If participants leave halfway in the event, the certificates will not be provided.',
-                        'If you face any issues raise the complaints to the coordinators immediately, complaints raised after the event concludes will not be considered.'
+                        [["Judges' decision are ", false], ['final', true], ['.', false]],
+                        [['Usage of ', false], ['AI is allowed', true], [', but usage of ', false], ['MCP servers is not allowed', true], ['.', false]],
+                        [['If participants leave halfway in the event, ', false], ['the certificates will not be provided', true], ['.', false]],
+                        [['If you face any issues raise the complaints to the coordinators ', false], ['immediately', true], [', complaints raised ', false], ['after the event concludes will not be considered', true], ['.', false]]
                     ]
                 }
             ];
@@ -481,12 +483,23 @@ async function generateRulesPdfInternal() {
                     .text(sec.title, leftX + 10, y + 6, { width: contentWidth - 20 });
                 y += 32;
 
-                doc.font('Helvetica').fontSize(10.5).fillColor('#0f172a');
-                for (const item of sec.items) {
+                for (const parts of sec.items) {
+                    const plainText = parts.map(([t]) => t).join('');
                     doc.circle(leftX + 10, y + 5.5, 2.2).fill('#0f172a');
-                    const h = doc.heightOfString(item, { width: contentWidth - 24, lineGap: 2 });
-                    doc.text(item, leftX + 20, y, { width: contentWidth - 24, lineGap: 2 });
-                    y += h + 7;
+                    doc.font('Helvetica').fontSize(10.5);
+                    const h = doc.heightOfString(plainText, { width: contentWidth - 24, lineGap: 2 });
+
+                    parts.forEach(([txt, isBold], idx) => {
+                        const isFirst = idx === 0;
+                        const isLast = idx === parts.length - 1;
+                        doc.font(isBold ? 'Helvetica-Bold' : 'Helvetica').fontSize(10.5).fillColor('#0f172a');
+                        if (isFirst) {
+                            doc.text(txt, leftX + 20, y, { width: contentWidth - 24, lineGap: 2, continued: !isLast });
+                        } else {
+                            doc.text(txt, { continued: !isLast });
+                        }
+                    });
+                    y += h + 8;
                 }
                 y += 10;
             }
