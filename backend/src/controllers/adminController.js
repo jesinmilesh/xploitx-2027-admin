@@ -687,32 +687,120 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
         console.error('[Verify Email QR Error]:', err.message);
     }
 
+    const sortedMembers = [...(members || [])].sort((a, b) => {
+        const aLead = String(a.role || '').toUpperCase() === 'LEADER' ? 0 : 1;
+        const bLead = String(b.role || '').toUpperCase() === 'LEADER' ? 0 : 1;
+        return aLead - bLead;
+    });
+    const leaderName = (leader && leader.name) || team.leader_name || team.name || 'Team Leader';
+    const paymentRef = team.transaction_id || 'VERIFIED';
+
+    const membersHtmlList = sortedMembers.map((m, idx) => {
+        const mName = escapeHtml(m.name || '-');
+        const mCollege = escapeHtml(m.college || team.college || '-');
+        return `<li style="margin:4px 0;">${idx + 1}. <strong>${mName}</strong> &ndash; ${mCollege}</li>`;
+    }).join('');
+
+    const membersTextList = sortedMembers.map((m, idx) =>
+        `${idx + 1}. ${m.name || '-'} – ${m.college || team.college || '-'}`
+    ).join('\n');
+
     const html = wrapEmailHtml(`
         ${getEmailHeaderHtml('OFFICIAL REGISTRATION CONFIRMED', options.appUrl)}
-        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:24px;color:#e2e8f0;">
-            <h2 style="color:#00ff66;margin-top:0;">Registration &amp; Payment Verified</h2>
-            <p>Congratulations Team <strong>${escapeHtml(team.name)}</strong>!</p>
-            <p>Your registration and UPI payment proof (<code>${escapeHtml(team.transaction_id || '')}</code>) have been verified by administrators.</p>
+        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:24px;color:#e2e8f0;line-height:1.6;">
+            <p style="margin-top:0;">Dear <strong>${escapeHtml(leaderName)}</strong>,</p>
+            <p>Greetings from Team XploitX!</p>
+            <p>We are pleased to inform you that your payment for <strong>XploitX 2.0 CTF</strong> has been successfully verified.</p>
+            <p>Your team&rsquo;s registration is now officially confirmed for the event.</p>
+
             <div style="background:#020617;border:1px solid #334155;border-radius:8px;padding:16px;margin:16px 0;">
+                <h3 style="color:#00ff66;margin:0 0 10px 0;font-size:13px;letter-spacing:0.8px;text-transform:uppercase;">TEAM &amp; REGISTRATION DETAILS</h3>
                 <p style="margin:4px 0;"><strong>Team ID:</strong> <code style="color:#00ff66;">${escapeHtml(team.team_id)}</code></p>
-                <p style="margin:4px 0;"><strong>Participants:</strong> ${members.length}</p>
-                <p style="margin:4px 0;"><strong>Status:</strong> CONFIRMED</p>
-                ${odRefId ? `<p style="margin:4px 0;"><strong>OD Reference ID:</strong> <code style="color:#38bdf8;">${escapeHtml(odRefId)}</code></p>` : ''}
+                <p style="margin:4px 0;"><strong>Team Name:</strong> ${escapeHtml(team.name)}</p>
+                <p style="margin:4px 0;"><strong>Team Leader:</strong> ${escapeHtml(leaderName)}</p>
+                <p style="margin:4px 0;"><strong>Payment Reference:</strong> <code>${escapeHtml(paymentRef)}</code></p>
+                <p style="margin:4px 0;"><strong>Payment Status:</strong> <span style="color:#00ff66;font-weight:bold;">VERIFIED</span></p>
+                <p style="margin:4px 0;"><strong>Registration Status:</strong> <span style="color:#00ff66;font-weight:bold;">CONFIRMED</span></p>
             </div>
+
+            <div style="background:#020617;border:1px solid #334155;border-radius:8px;padding:16px;margin:16px 0;">
+                <h3 style="color:#38bdf8;margin:0 0 10px 0;font-size:13px;letter-spacing:0.8px;text-transform:uppercase;">TEAM MEMBERS</h3>
+                <ul style="list-style:none;padding:0;margin:0;">
+                    ${membersHtmlList}
+                </ul>
+            </div>
+
+            <div style="background:#020617;border:1px solid #334155;border-radius:8px;padding:16px;margin:16px 0;">
+                <h3 style="color:#fbbf24;margin:0 0 10px 0;font-size:13px;letter-spacing:0.8px;text-transform:uppercase;">EVENT DETAILS</h3>
+                <p style="margin:4px 0;"><strong>Event:</strong> XploitX 2.0 CTF</p>
+                <p style="margin:4px 0;"><strong>Date &amp; Time:</strong> 10th February 2027, 8:00 AM to 11th February 2027, 2:00 PM</p>
+                <p style="margin:4px 0;"><strong>Venue:</strong> Prathyusha Engineering College, Tiruvallur</p>
+                <p style="margin:4px 0;"><strong>Organized By:</strong> Department of Cybersecurity</p>
+                <p style="margin:4px 0;"><strong>Institution:</strong> Prathyusha Engineering College</p>
+            </div>
+
+            <p>Your payment has been successfully verified, and your team is officially confirmed to participate in <strong>XploitX 2.0 Beta CTF</strong>.</p>
+            <p>Further information regarding the event, rules, guidelines, reporting time, and other instructions will be communicated to you through email.</p>
+            <p>Please keep this email for your future reference and ensure that all team members are informed about the event details.</p>
             <p><strong>Attached to this email:</strong></p>
-            <ul style="margin:8px 0 16px 20px;color:#cbd5e1;">
-                <li>Official <strong>On-Duty (OD) Letter (PDF)</strong> with your team details</li>
-                <li>Official <strong>Event Check-In QR Code (PNG)</strong> for venue entry</li>
+            <ul style="margin:6px 0 14px 20px;color:#cbd5e1;">
+                <li>Official <strong>On-Duty (OD) Letter (PDF)</strong></li>
+                <li>Official <strong>Attendance Check-In QR Code (PNG)</strong></li>
             </ul>
-            <p>You can also sign in to the <strong>Team Portal</strong> with your Team ID and email OTP anytime.</p>
+            <p>Thank you for participating in <strong>XploitX 2.0 Beta CTF</strong>.</p>
+            <p>We look forward to welcoming your team and wish you the very best for the competition!</p>
+            <p style="margin-bottom:0;">Regards,<br><br><strong>Team XploitX</strong><br>Department of Cybersecurity<br>Prathyusha Engineering College<br>Tiruvallur, Tamil Nadu</p>
         </div>
         ${getEmailFooterHtml(true)}
-    `, `XPLOITX 2027 - Team Confirmed (${team.team_id})`);
+    `, `XPLOITX 2.0 CTF - Team Confirmed (${team.team_id})`);
+
+    const text = [
+        `Dear ${leaderName},`,
+        '',
+        'Greetings from Team XploitX!',
+        '',
+        'We are pleased to inform you that your payment for XploitX 2.0 CTF has been successfully verified.',
+        '',
+        'Your team’s registration is now officially confirmed for the event.',
+        '',
+        'TEAM & REGISTRATION DETAILS',
+        `Team ID: ${team.team_id}`,
+        `Team Name: ${team.name}`,
+        `Team Leader: ${leaderName}`,
+        `Payment Reference: ${paymentRef}`,
+        'Payment Status: VERIFIED',
+        'Registration Status: CONFIRMED',
+        '',
+        'TEAM MEMBERS',
+        membersTextList,
+        '',
+        'EVENT DETAILS',
+        'Event: XploitX 2.0 CTF',
+        'Date & Time: 10th February 2027, 8:00 AM to 11th February 2027, 2:00 PM',
+        'Venue: Prathyusha Engineering College, Tiruvallur',
+        'Organized By: Department of Cybersecurity',
+        'Institution: Prathyusha Engineering College',
+        '',
+        'Your payment has been successfully verified, and your team is officially confirmed to participate in XploitX 2.0 Beta CTF.',
+        'Further information regarding the event, rules, guidelines, reporting time, and other instructions will be communicated to you through email.',
+        'Please keep this email for your future reference and ensure that all team members are informed about the event details.',
+        '',
+        'Attached: Official On-Duty (OD) Letter (PDF) and Attendance Check-In QR Code (PNG).',
+        '',
+        'Thank you for participating in XploitX 2.0 Beta CTF.',
+        'We look forward to welcoming your team and wish you the very best for the competition!',
+        '',
+        'Regards,',
+        'Team XploitX',
+        'Department of Cybersecurity',
+        'Prathyusha Engineering College',
+        'Tiruvallur, Tamil Nadu'
+    ].join('\n');
 
     const res = await sendEmail({
         to: leaderEmail,
-        subject: `XPLOITX 2027 - Payment Verified, OD Letter & QR Pass [${team.team_id}]`,
-        text: `Team ${team.name} (${team.team_id}) payment has been verified! Your official OD Letter PDF and Check-In QR Code are attached.`,
+        subject: `XploitX 2.0 CTF - Registration Confirmed, OD Letter & Attendance QR [${team.team_id}]`,
+        text,
         html,
         attachments
     }).catch(() => ({ success: false }));
