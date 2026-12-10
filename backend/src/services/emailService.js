@@ -42,6 +42,9 @@ function getEmailFooterHtml() {
                 <a href="https://www.instagram.com/xploitxctf" target="_blank" style="text-decoration: none; margin: 0 12px; display: inline-block;">
                     <img src="https://img.icons8.com/color/96/instagram-new.png" alt="Instagram" width="32" height="32" style="vertical-align: middle; border: 0;">
                 </a>
+                <a href="https://discord.gg/cjFWBnP78" target="_blank" style="text-decoration: none; margin: 0 12px; display: inline-block;">
+                    <img src="https://img.icons8.com/color/96/discord-logo.png" alt="Discord" width="32" height="32" style="vertical-align: middle; border: 0;">
+                </a>
                 <a href="https://maps.app.goo.gl/fEMAzGYaPhuvDfi86" target="_blank" style="text-decoration: none; margin: 0 12px; display: inline-block;">
                     <img src="https://img.icons8.com/color/96/google-maps.png" alt="Location Map" width="32" height="32" style="vertical-align: middle; border: 0;">
                 </a>
