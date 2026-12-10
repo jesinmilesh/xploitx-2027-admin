@@ -2583,10 +2583,10 @@
           },
           body: JSON.stringify({ teamId: teamId, team_id: teamId })
         });
-        const data = await res.json();
-        if (data.success) {
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          await loadData();
           showCustomAlert(`Team [${teamId}] deleted successfully.`);
-          loadData();
         } else {
           showCustomAlert(data.error || 'Deletion failed.');
         }
