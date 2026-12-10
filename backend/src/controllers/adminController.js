@@ -715,12 +715,12 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
         const isLead = idx === 0 || String(m.role || '').toUpperCase() === 'LEADER';
         return `
             <tr>
-                <td style="padding:8px 10px;border-bottom:1px solid #1e293b;color:#00ff66;font-family:monospace;font-weight:bold;width:32px;">0${idx + 1}</td>
-                <td style="padding:8px 10px;border-bottom:1px solid #1e293b;color:#f8fafc;font-weight:600;">
+                <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#059669;font-family:monospace;font-weight:bold;width:32px;">0${idx + 1}</td>
+                <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-weight:600;">
                     ${mName}
-                    ${isLead ? '<span style="margin-left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,255,102,0.14);border:1px solid rgba(0,255,102,0.35);color:#00ff66;font-size:10px;font-family:monospace;letter-spacing:0.6px;">LEADER</span>' : ''}
+                    ${isLead ? '<span style="margin-left:6px;padding:2px 6px;border-radius:4px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:10px;font-family:monospace;letter-spacing:0.6px;">LEADER</span>' : ''}
                 </td>
-                <td style="padding:8px 10px;border-bottom:1px solid #1e293b;color:#94a3b8;font-size:12.5px;">${mCollege}</td>
+                <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:12.5px;">${mCollege}</td>
             </tr>`;
     }).join('');
 
@@ -730,53 +730,53 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
 
     const html = wrapEmailHtml(`
         ${getEmailHeaderHtml('OFFICIAL REGISTRATION CONFIRMED', options.appUrl)}
-        <div style="background:linear-gradient(180deg,#0f172a 0%,#090e1a 100%);border:1px solid #1e293b;border-top:2px solid #00ff66;border-radius:12px;padding:26px;color:#e2e8f0;line-height:1.65;">
-            <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(0,255,102,0.12);border:1px solid rgba(0,255,102,0.35);color:#00ff66;font-family:monospace;font-size:11px;font-weight:700;letter-spacing:1.2px;margin-bottom:14px;">
-                &#9679; ACCESS GRANTED &bull; REGISTRATION CONFIRMED
+        <div style="background:#ffffff;border:1px solid #e2e8f0;border-top:3px solid #00D979;border-radius:12px;padding:24px;color:#334155;line-height:1.65;">
+            <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-family:monospace;font-size:11px;font-weight:700;letter-spacing:1.1px;margin-bottom:14px;">
+                &#9679; VERIFIED &bull; REGISTRATION CONFIRMED
             </div>
 
-            <p style="margin:0 0 12px 0;font-size:15px;color:#f8fafc;">Dear <strong style="color:#00ff66;">${escapeHtml(leaderName)}</strong>,</p>
-            <p style="margin:0 0 10px 0;color:#cbd5e1;">Greetings from <strong style="color:#ffffff;">Team XploitX</strong>!</p>
-            <p style="margin:0 0 10px 0;color:#cbd5e1;">We are pleased to inform you that your payment for <strong style="color:#00ff66;">XploitX 2.0 CTF</strong> has been successfully verified.</p>
-            <p style="margin:0 0 18px 0;color:#cbd5e1;">Your team&rsquo;s registration is now officially confirmed for the event.</p>
+            <p style="margin:0 0 12px 0;font-size:15px;color:#0f172a;">Dear <strong style="color:#059669;">${escapeHtml(leaderName)}</strong>,</p>
+            <p style="margin:0 0 10px 0;color:#334155;">Greetings from <strong style="color:#0f172a;">Team XploitX</strong>!</p>
+            <p style="margin:0 0 10px 0;color:#334155;">We are pleased to inform you that your payment for <strong style="color:#059669;">XploitX 2.0 CTF</strong> has been successfully verified.</p>
+            <p style="margin:0 0 18px 0;color:#334155;">Your team&rsquo;s registration is now officially confirmed for the event.</p>
 
             <!-- TEAM & REGISTRATION DETAILS -->
-            <div style="background:#020617;border:1px solid #1e293b;border-left:3px solid #00ff66;border-radius:10px;padding:16px 18px;margin:18px 0;">
-                <div style="color:#00ff66;margin:0 0 12px 0;font-family:monospace;font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;">
-                    // TEAM &amp; REGISTRATION DETAILS
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:3px solid #00D979;border-radius:10px;padding:16px 18px;margin:18px 0;">
+                <div style="color:#047857;margin:0 0 12px 0;font-family:monospace;font-size:12px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;">
+                    TEAM &amp; REGISTRATION DETAILS
                 </div>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;">
                     <tr>
-                        <td style="padding:5px 0;color:#94a3b8;width:155px;">Team ID</td>
-                        <td style="padding:5px 0;"><code style="background:#0f172a;border:1px solid #334155;padding:2px 8px;border-radius:5px;color:#00ff66;font-weight:700;">${escapeHtml(team.team_id)}</code></td>
+                        <td style="padding:5px 0;color:#64748b;width:155px;">Team ID</td>
+                        <td style="padding:5px 0;"><code style="background:#ecfdf5;border:1px solid #a7f3d0;padding:2px 8px;border-radius:5px;color:#047857;font-weight:700;">${escapeHtml(team.team_id)}</code></td>
                     </tr>
                     <tr>
-                        <td style="padding:5px 0;color:#94a3b8;">Team Name</td>
-                        <td style="padding:5px 0;color:#f8fafc;font-weight:700;">${escapeHtml(team.name)}</td>
+                        <td style="padding:5px 0;color:#64748b;">Team Name</td>
+                        <td style="padding:5px 0;color:#0f172a;font-weight:700;">${escapeHtml(team.name)}</td>
                     </tr>
                     <tr>
-                        <td style="padding:5px 0;color:#94a3b8;">Team Leader</td>
-                        <td style="padding:5px 0;color:#e2e8f0;">${escapeHtml(leaderName)}</td>
+                        <td style="padding:5px 0;color:#64748b;">Team Leader</td>
+                        <td style="padding:5px 0;color:#0f172a;">${escapeHtml(leaderName)}</td>
                     </tr>
                     <tr>
-                        <td style="padding:5px 0;color:#94a3b8;">Payment Reference</td>
-                        <td style="padding:5px 0;"><code style="color:#38bdf8;">${escapeHtml(paymentRef)}</code></td>
+                        <td style="padding:5px 0;color:#64748b;">Payment Reference</td>
+                        <td style="padding:5px 0;"><code style="color:#0f172a;background:#e2e8f0;padding:2px 6px;border-radius:4px;">${escapeHtml(paymentRef)}</code></td>
                     </tr>
                     <tr>
-                        <td style="padding:5px 0;color:#94a3b8;">Payment Status</td>
-                        <td style="padding:5px 0;"><span style="display:inline-block;padding:2px 8px;border-radius:4px;background:rgba(0,255,102,0.14);color:#00ff66;font-family:monospace;font-size:11px;font-weight:700;">VERIFIED</span></td>
+                        <td style="padding:5px 0;color:#64748b;">Payment Status</td>
+                        <td style="padding:5px 0;"><span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-family:monospace;font-size:11px;font-weight:700;">VERIFIED</span></td>
                     </tr>
                     <tr>
-                        <td style="padding:5px 0;color:#94a3b8;">Registration Status</td>
-                        <td style="padding:5px 0;"><span style="display:inline-block;padding:2px 8px;border-radius:4px;background:rgba(0,255,102,0.14);color:#00ff66;font-family:monospace;font-size:11px;font-weight:700;">CONFIRMED</span></td>
+                        <td style="padding:5px 0;color:#64748b;">Registration Status</td>
+                        <td style="padding:5px 0;"><span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-family:monospace;font-size:11px;font-weight:700;">CONFIRMED</span></td>
                     </tr>
                 </table>
             </div>
 
             <!-- TEAM MEMBERS -->
-            <div style="background:#020617;border:1px solid #1e293b;border-left:3px solid #38bdf8;border-radius:10px;padding:16px 18px;margin:18px 0;">
-                <div style="color:#38bdf8;margin:0 0 10px 0;font-family:monospace;font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;">
-                    // TEAM MEMBERS
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:3px solid #059669;border-radius:10px;padding:16px 18px;margin:18px 0;">
+                <div style="color:#047857;margin:0 0 10px 0;font-family:monospace;font-size:12px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;">
+                    TEAM MEMBERS
                 </div>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;">
                     ${membersHtmlList}
@@ -784,56 +784,56 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
             </div>
 
             <!-- EVENT DETAILS -->
-            <div style="background:#020617;border:1px solid #1e293b;border-left:3px solid #f59e0b;border-radius:10px;padding:16px 18px;margin:18px 0;">
-                <div style="color:#fbbf24;margin:0 0 12px 0;font-family:monospace;font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;">
-                    // EVENT DETAILS
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:3px solid #10b981;border-radius:10px;padding:16px 18px;margin:18px 0;">
+                <div style="color:#047857;margin:0 0 12px 0;font-family:monospace;font-size:12px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;">
+                    EVENT DETAILS
                 </div>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;">
                     <tr>
-                        <td style="padding:4px 0;color:#94a3b8;width:130px;">Event</td>
-                        <td style="padding:4px 0;color:#f8fafc;font-weight:700;">XploitX 2.0 CTF</td>
+                        <td style="padding:4px 0;color:#64748b;width:130px;">Event</td>
+                        <td style="padding:4px 0;color:#0f172a;font-weight:700;">XploitX 2.0 CTF</td>
                     </tr>
                     <tr>
-                        <td style="padding:4px 0;color:#94a3b8;">Date &amp; Time</td>
-                        <td style="padding:4px 0;color:#e2e8f0;">10th February 2027, 8:00 AM to 11th February 2027, 2:00 PM</td>
+                        <td style="padding:4px 0;color:#64748b;">Date &amp; Time</td>
+                        <td style="padding:4px 0;color:#0f172a;">10th February 2027, 8:00 AM to 11th February 2027, 2:00 PM</td>
                     </tr>
                     <tr>
-                        <td style="padding:4px 0;color:#94a3b8;">Venue</td>
-                        <td style="padding:4px 0;color:#e2e8f0;">Prathyusha Engineering College, Tiruvallur</td>
+                        <td style="padding:4px 0;color:#64748b;">Venue</td>
+                        <td style="padding:4px 0;color:#0f172a;">Prathyusha Engineering College, Tiruvallur</td>
                     </tr>
                     <tr>
-                        <td style="padding:4px 0;color:#94a3b8;">Organized By</td>
-                        <td style="padding:4px 0;color:#e2e8f0;">Department of Cybersecurity</td>
+                        <td style="padding:4px 0;color:#64748b;">Organized By</td>
+                        <td style="padding:4px 0;color:#0f172a;">Department of Cybersecurity</td>
                     </tr>
                     <tr>
-                        <td style="padding:4px 0;color:#94a3b8;">Institution</td>
-                        <td style="padding:4px 0;color:#e2e8f0;">Prathyusha Engineering College</td>
+                        <td style="padding:4px 0;color:#64748b;">Institution</td>
+                        <td style="padding:4px 0;color:#0f172a;">Prathyusha Engineering College</td>
                     </tr>
                 </table>
             </div>
 
             <!-- ATTACHMENTS -->
-            <div style="background:rgba(0,255,102,0.06);border:1px solid rgba(0,255,102,0.25);border-radius:10px;padding:14px 16px;margin:18px 0;">
-                <div style="color:#00ff66;font-family:monospace;font-size:11.5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:8px;">
+            <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:14px 16px;margin:18px 0;">
+                <div style="color:#047857;font-family:monospace;font-size:11.5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:8px;">
                     ATTACHED OFFICIAL DOCUMENTS
                 </div>
-                <ul style="margin:0;padding-left:18px;color:#e2e8f0;font-size:13px;">
+                <ul style="margin:0;padding-left:18px;color:#065f46;font-size:13px;">
                     <li style="margin:4px 0;">Official <strong>On-Duty (OD) Letter (PDF)</strong></li>
                     <li style="margin:4px 0;">Official <strong>Attendance Check-In QR Code (PNG)</strong></li>
                     <li style="margin:4px 0;">Official <strong>XploitX 2.0 CTF Rules (PDF)</strong></li>
                 </ul>
             </div>
 
-            <p style="margin:14px 0 10px 0;color:#cbd5e1;">Your payment has been successfully verified, and your team is officially confirmed to participate in <strong style="color:#ffffff;">XploitX 2.0 Beta CTF</strong>.</p>
-            <p style="margin:0 0 10px 0;color:#cbd5e1;">Further information regarding the event, rules, guidelines, reporting time, and other instructions will be communicated to you through email.</p>
-            <p style="margin:0 0 10px 0;color:#cbd5e1;">Please keep this email for your future reference and ensure that all team members are informed about the event details.</p>
-            <p style="margin:0 0 10px 0;color:#cbd5e1;">Thank you for participating in <strong style="color:#ffffff;">XploitX 2.0 Beta CTF</strong>.</p>
-            <p style="margin:0 0 18px 0;color:#cbd5e1;">We look forward to welcoming your team and wish you the very best for the competition!</p>
+            <p style="margin:14px 0 10px 0;color:#334155;">Your payment has been successfully verified, and your team is officially confirmed to participate in <strong style="color:#0f172a;">XploitX 2.0 Beta CTF</strong>.</p>
+            <p style="margin:0 0 10px 0;color:#334155;">Further information regarding the event, rules, guidelines, reporting time, and other instructions will be communicated to you through email.</p>
+            <p style="margin:0 0 10px 0;color:#334155;">Please keep this email for your future reference and ensure that all team members are informed about the event details.</p>
+            <p style="margin:0 0 10px 0;color:#334155;">Thank you for participating in <strong style="color:#0f172a;">XploitX 2.0 Beta CTF</strong>.</p>
+            <p style="margin:0 0 18px 0;color:#334155;">We look forward to welcoming your team and wish you the very best for the competition!</p>
 
-            <div style="border-top:1px solid #1e293b;padding-top:14px;color:#94a3b8;font-size:13px;">
+            <div style="border-top:1px solid #e2e8f0;padding-top:14px;color:#64748b;font-size:13px;">
                 <div style="margin-bottom:6px;">Regards,</div>
-                <div style="color:#00ff66;font-weight:800;font-size:14px;">Team XploitX</div>
-                <div style="color:#e2e8f0;">Department of Cybersecurity</div>
+                <div style="color:#059669;font-weight:800;font-size:14px;">Team XploitX</div>
+                <div style="color:#0f172a;font-weight:600;">Department of Cybersecurity</div>
                 <div>Prathyusha Engineering College</div>
                 <div>Tiruvallur, Tamil Nadu</div>
             </div>

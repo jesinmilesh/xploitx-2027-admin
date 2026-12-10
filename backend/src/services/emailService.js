@@ -25,14 +25,14 @@ function getEmailHeaderHtml(subtitle = 'DEPARTMENT OF CYBER SECURITY', appUrl = 
             </tr>
             <tr>
                 <td colspan="2" align="center" style="padding: 12px 4px 0 4px; text-align: center;">
-                    <div style="color: #ffffff; font-size: 15px; font-weight: 800; letter-spacing: 0.7px; line-height: 1.3; text-transform: uppercase; margin: 0;">PRATHYUSHA ENGINEERING COLLEGE</div>
-                    <div style="color: #cbd5e1; font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; margin: 3px 0 4px 0;">(AN AUTONOMOUS INSTITUTION)</div>
-                    <div style="color: #e2e8f0; font-size: 11.5px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; margin: 0 0 4px 0;">${deptText}</div>
-                    <div style="color: #00ff66; font-size: 18px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin: 4px 0 0 0;">XPLOITX 2.0 CTF</div>
+                    <div style="color: #0f172a; font-size: 15px; font-weight: 800; letter-spacing: 0.7px; line-height: 1.3; text-transform: uppercase; margin: 0;">PRATHYUSHA ENGINEERING COLLEGE</div>
+                    <div style="color: #475569; font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; margin: 3px 0 4px 0;">(AN AUTONOMOUS INSTITUTION)</div>
+                    <div style="color: #334155; font-size: 11.5px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; margin: 0 0 4px 0;">${deptText}</div>
+                    <div style="color: #059669; font-size: 18px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin: 4px 0 0 0;">XPLOITX 2.0 CTF</div>
                 </td>
             </tr>
         </table>
-        <div style="height: 1px; background: linear-gradient(90deg, transparent, #00ff66, transparent); margin-bottom: 18px;"></div>
+        <div style="height: 2px; background: linear-gradient(90deg, transparent, #00D979, transparent); margin-bottom: 18px;"></div>
     `;
 }
 
@@ -61,8 +61,8 @@ function wrapEmailHtml(innerContent, subjectTitle = 'XPLOITX 2027 CTF') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${cleanTitle}</title>
 </head>
-<body style="margin:0; padding:0; background-color:#02040a; font-family: Arial, Helvetica, sans-serif; color:#e2e8f0;">
-    <div style="max-width:650px; margin:12px auto; padding:16px; background-color:#0b1120; border:1px solid #1e293b; border-radius:12px;">
+<body style="margin:0; padding:0; background-color:#f1f5f9; font-family: Arial, Helvetica, sans-serif; color:#0f172a;">
+    <div style="max-width:650px; margin:12px auto; padding:16px; background-color:#ffffff; border:1px solid #e2e8f0; border-radius:14px;">
         ${innerContent}
     </div>
 </body>
