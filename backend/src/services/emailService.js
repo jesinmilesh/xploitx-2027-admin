@@ -14,21 +14,19 @@ function getEmailHeaderHtml(subtitle = 'DEPARTMENT OF CYBER SECURITY', appUrl = 
     const baseUrl = (appUrl || getAppUrl()).replace(/\/+$/, '');
     const deptText = subtitle && !subtitle.includes('PRATHYUSHA') ? subtitle : 'DEPARTMENT OF CYBER SECURITY';
     return `
-        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; width: 100%; margin-bottom: 14px;">
+        <table role="presentation" class="email-header-table" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; width: 100%; margin-bottom: 16px;">
             <tr>
-                <td align="left" valign="middle" style="width: 40%; padding: 0;">
-                    <img src="${baseUrl}/assets/brand/PEC%20Logo.png" alt="Prathyusha Engineering College Logo" width="60" style="width: 60px; max-width: 60px; height: auto; display: block; border: 0; outline: none;" />
+                <td class="hdr-logo-left" align="left" valign="middle" style="width: 68px; padding-right: 8px;">
+                    <img src="${baseUrl}/assets/brand/PEC%20Logo.png" alt="Prathyusha Engineering College Logo" width="64" style="width: 64px; max-width: 64px; height: auto; display: block; border: 0; outline: none;" />
                 </td>
-                <td align="right" valign="middle" style="width: 60%; padding: 0;">
-                    <img src="${baseUrl}/assets/brand/xploitx_logo.png" alt="XPLOITX 2.0 Logo" width="125" style="width: 125px; max-width: 125px; height: auto; display: block; margin-left: auto; border: 0; outline: none;" />
+                <td class="hdr-center" align="center" valign="middle" style="padding: 0 6px; text-align: center;">
+                    <div class="hdr-title" style="color: #0f172a; font-size: 14.5px; font-weight: 800; letter-spacing: 0.6px; line-height: 1.3; text-transform: uppercase; margin: 0;">PRATHYUSHA ENGINEERING COLLEGE</div>
+                    <div class="hdr-sub" style="color: #475569; font-size: 9.5px; letter-spacing: 0.4px; text-transform: uppercase; margin: 2px 0 3px 0;">(AN AUTONOMOUS INSTITUTION)</div>
+                    <div class="hdr-dept" style="color: #334155; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; margin: 0 0 3px 0;">${deptText}</div>
+                    <div class="hdr-event" style="color: #059669; font-size: 17px; font-weight: 800; letter-spacing: 1.8px; text-transform: uppercase; margin: 2px 0 0 0;">XPLOITX 2.0 CTF</div>
                 </td>
-            </tr>
-            <tr>
-                <td colspan="2" align="center" style="padding: 12px 4px 0 4px; text-align: center;">
-                    <div style="color: #0f172a; font-size: 15px; font-weight: 800; letter-spacing: 0.7px; line-height: 1.3; text-transform: uppercase; margin: 0;">PRATHYUSHA ENGINEERING COLLEGE</div>
-                    <div style="color: #475569; font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; margin: 3px 0 4px 0;">(AN AUTONOMOUS INSTITUTION)</div>
-                    <div style="color: #334155; font-size: 11.5px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; margin: 0 0 4px 0;">${deptText}</div>
-                    <div style="color: #059669; font-size: 18px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin: 4px 0 0 0;">XPLOITX 2.0 CTF</div>
+                <td class="hdr-logo-right" align="right" valign="middle" style="width: 124px; padding-left: 8px;">
+                    <img src="${baseUrl}/assets/brand/xploitx_logo.png" alt="XPLOITX 2.0 Logo" width="120" style="width: 120px; max-width: 120px; height: auto; display: block; margin-left: auto; border: 0; outline: none;" />
                 </td>
             </tr>
         </table>
@@ -60,9 +58,23 @@ function wrapEmailHtml(innerContent, subjectTitle = 'XPLOITX 2027 CTF') {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${cleanTitle}</title>
+    <style>
+        @media only screen and (max-width: 520px) {
+            .email-outer-card { padding: 12px !important; margin: 6px auto !important; }
+            .hdr-logo-left { width: 44px !important; padding-right: 4px !important; }
+            .hdr-logo-left img { width: 42px !important; max-width: 42px !important; }
+            .hdr-logo-right { width: 82px !important; padding-left: 4px !important; }
+            .hdr-logo-right img { width: 80px !important; max-width: 80px !important; }
+            .hdr-center { padding: 0 4px !important; }
+            .hdr-title { font-size: 11.5px !important; letter-spacing: 0.3px !important; }
+            .hdr-sub { font-size: 8px !important; }
+            .hdr-dept { font-size: 9px !important; }
+            .hdr-event { font-size: 13.5px !important; letter-spacing: 1px !important; }
+        }
+    </style>
 </head>
 <body style="margin:0; padding:0; background-color:#f1f5f9; font-family: Arial, Helvetica, sans-serif; color:#0f172a;">
-    <div style="max-width:650px; margin:12px auto; padding:16px; background-color:#ffffff; border:1px solid #e2e8f0; border-radius:14px;">
+    <div class="email-outer-card" style="max-width:650px; margin:12px auto; padding:16px; background-color:#ffffff; border:1px solid #e2e8f0; border-radius:14px;">
         ${innerContent}
     </div>
 </body>
