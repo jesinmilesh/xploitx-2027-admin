@@ -34,19 +34,14 @@ function getEmailHeaderHtml(subtitle = 'DEPARTMENT OF CYBER SECURITY', appUrl = 
     `;
 }
 
-function getEmailFooterHtml(includeWhatsApp = true) {
-    const whatsappIcon = includeWhatsApp ? `
-        <a href="https://chat.whatsapp.com/LDDhYBN90bJEJWyAxEBLFR" target="_blank" class="footer-icon" style="text-decoration: none; margin: 0 12px; display: inline-block;">
-            <img src="https://img.icons8.com/color/96/whatsapp.png" alt="WhatsApp Group" width="32" height="32" style="vertical-align: middle; border: 0;">
-        </a>` : '';
-
+function getEmailFooterHtml() {
     return `
         <div style="margin-top: 20px; text-align: center; padding-top: 15px;">
             <p style="font-weight: bold; font-size: 12px; margin-bottom: 12px; color: #8b9bb4; letter-spacing: 1px;">CONNECT WITH US & FIND VENUE LOCATION</p>
             <div style="text-align: center;">
-                <a href="https://instagram.com/xploitxctf.2k26" target="_blank" style="text-decoration: none; margin: 0 12px; display: inline-block;">
+                <a href="https://www.instagram.com/xploitxctf" target="_blank" style="text-decoration: none; margin: 0 12px; display: inline-block;">
                     <img src="https://img.icons8.com/color/96/instagram-new.png" alt="Instagram" width="32" height="32" style="vertical-align: middle; border: 0;">
-                </a>${whatsappIcon}
+                </a>
                 <a href="https://maps.app.goo.gl/fEMAzGYaPhuvDfi86" target="_blank" style="text-decoration: none; margin: 0 12px; display: inline-block;">
                     <img src="https://img.icons8.com/color/96/google-maps.png" alt="Location Map" width="32" height="32" style="vertical-align: middle; border: 0;">
                 </a>
