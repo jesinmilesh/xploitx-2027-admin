@@ -886,7 +886,7 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
 
     const res = await sendEmail({
         to: leaderEmail,
-        subject: `XploitX 2.0 CTF - Registration Confirmed, OD Letter & Attendance QR [${team.team_id}]`,
+        subject: `XploitX 2.0 CTF - Registration Confirmation, OD Letter, Attendance QR & Rules [${team.team_id}]`,
         text,
         html,
         attachments
