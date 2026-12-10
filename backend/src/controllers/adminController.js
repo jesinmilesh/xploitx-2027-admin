@@ -1609,6 +1609,7 @@ module.exports = {
     rejectPaymentAdmin,
     restorePaymentAdmin,
     resendConfirmationAdmin,
+    sendConfirmationEmailToTeam,
     downloadAdminOdPdf,
     deleteTeamAdmin,
     listChangeRequestsAdmin,
