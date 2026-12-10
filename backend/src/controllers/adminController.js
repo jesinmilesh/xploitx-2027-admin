@@ -880,7 +880,6 @@ async function downloadAdminOdPdf(req, res) {
 }
 
 async function deleteTeamAdmin(req, res) {
-    checkProductionSafety('delete_team', true);
     if (!isDbMongo() && !getSqliteDb()) return res.status(503).json({ error: 'Database unavailable.' });
     const teamId = req.body && (req.body.teamId || req.body.team_id);
     if (!teamId) return res.status(400).json({ error: 'Team ID is required.' });
