@@ -22,15 +22,15 @@ function getEmailHeaderHtml(subtitle = 'DEPARTMENT OF CYBER SECURITY', appUrl = 
                 <td class="hdr-center" align="center" valign="middle" style="padding: 0 6px; text-align: center;">
                     <div class="hdr-title" style="color: #0f172a; font-size: 14.5px; font-weight: 800; letter-spacing: 0.6px; line-height: 1.3; text-transform: uppercase; margin: 0;">PRATHYUSHA ENGINEERING COLLEGE</div>
                     <div class="hdr-sub" style="color: #475569; font-size: 9.5px; letter-spacing: 0.4px; text-transform: uppercase; margin: 2px 0 3px 0;">(AN AUTONOMOUS INSTITUTION)</div>
-                    <div class="hdr-dept" style="color: #334155; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; margin: 0 0 3px 0;">${deptText}</div>
-                    <div class="hdr-event" style="color: #059669; font-size: 17px; font-weight: 800; letter-spacing: 1.8px; text-transform: uppercase; margin: 2px 0 0 0;">XPLOITX 2.0 CTF</div>
+                    <div class="hdr-dept" style="color: #0f172a; font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; margin: 0 0 8px 0;">${deptText}</div>
+                    <div class="hdr-event" style="display: inline-block; padding: 5px 18px; border-radius: 999px; background-color: #ecfdf5; border: 1px solid #86efac; color: #065f46; font-size: 15px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; margin: 2px 0 0 0;">XPLOITX 2.0 CTF</div>
                 </td>
                 <td class="hdr-logo-right" align="right" valign="middle" style="width: 124px; padding-left: 8px;">
                     <img src="${baseUrl}/assets/brand/xploitx_logo.png" alt="XPLOITX 2.0 Logo" width="120" style="width: 120px; max-width: 120px; height: auto; display: block; margin-left: auto; border: 0; outline: none;" />
                 </td>
             </tr>
         </table>
-        <div style="height: 2px; background: linear-gradient(90deg, transparent, #00D979, transparent); margin-bottom: 18px;"></div>
+        <div style="height: 1px; background: linear-gradient(90deg, transparent, #00D979, transparent); margin-bottom: 18px;"></div>
     `;
 }
 
@@ -76,8 +76,8 @@ function wrapEmailHtml(innerContent, subjectTitle = 'XPLOITX 2027 CTF') {
         }
     </style>
 </head>
-<body style="margin:0; padding:0; background-color:#f1f5f9; font-family: Arial, Helvetica, sans-serif; color:#0f172a;">
-    <div class="email-outer-card" style="max-width:650px; margin:12px auto; padding:16px; background-color:#ffffff; border:1px solid #e2e8f0; border-radius:14px;">
+<body style="margin:0; padding:0; background-color:#f8fafc; font-family: Arial, Helvetica, sans-serif; color:#0f172a;">
+    <div class="email-outer-card" style="max-width:650px; margin:14px auto; padding:22px; background-color:#ffffff; border:1px solid #e2e8f0; border-top:4px solid #00D979; border-radius:14px;">
         ${innerContent}
     </div>
 </body>
