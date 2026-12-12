@@ -2586,6 +2586,15 @@
 
     async function performVerification(teamId) {
       if (!(await showCustomConfirm(`Verify and confirm registration for Team [${teamId}]?`))) return;
+      const verifyBtn = document.getElementById('do-verify-btn');
+      const rejectBtn = document.getElementById('do-reject-btn');
+      const originalHtml = verifyBtn ? verifyBtn.innerHTML : 'Verify &amp; Confirm Registration';
+      if (verifyBtn) {
+        verifyBtn.disabled = true;
+        verifyBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1.5"></i> Verifying &amp; Sending Registration Confirmation Mail...';
+      }
+      if (rejectBtn) rejectBtn.disabled = true;
+
       try {
         const res = await fetch(`${API_BASE_URL}/api/admin/verify_payment`, {
           method: 'POST',
@@ -2597,17 +2606,24 @@
         });
         const data = await res.json();
         if (data.success) {
-          const mailNote = data.emailSent
-            ? ' Confirmation email (with OD Letter & Attendance QR) sent to Team Leader.'
-            : ' Note: Confirmation email could not be delivered.';
-          showCustomAlert(`Team [${teamId}] successfully verified!${mailNote}`);
           closeVerifyModal();
-          loadData();
+          await loadData();
+          if (data.emailSent) {
+            showCustomAlert(`${teamId} team verified and registration confirmation mail sent successfully.`);
+          } else {
+            showCustomAlert(`${teamId} team verified, but registration confirmation mail could not be delivered.`);
+          }
         } else {
           showCustomAlert(data.error || 'Verification failed.');
         }
       } catch (e) {
         showCustomAlert('Network error confirming verification.');
+      } finally {
+        if (verifyBtn) {
+          verifyBtn.disabled = false;
+          verifyBtn.innerHTML = originalHtml;
+        }
+        if (rejectBtn) rejectBtn.disabled = false;
       }
     }
 
