@@ -172,7 +172,7 @@ async function generateODPdfInternal(teamObj, options = {}) {
             currentY += 22;
             doc.font('Times-Roman').fontSize(10).fillColor('#000000');
             doc.text('This is to certify that the following students are permitted to participate in ', leftX, currentY, { width: contentWidth, continued: true, lineGap: 2 });
-            doc.font('Times-Bold').text('\u201cXploitX 2.0 CTF\u201d', { continued: true });
+            doc.font('Times-Bold').text('\u201cXPLOITX 3rd Edition CTF\u201d', { continued: true });
             doc.font('Times-Roman').text(', organized by the ', { continued: true });
             doc.font('Times-Bold').text('Department of Cybersecurity', { continued: true });
             doc.font('Times-Roman').text(', Prathyusha Engineering College, Tiruvallur.');
@@ -278,11 +278,11 @@ async function generateODPdfInternal(teamObj, options = {}) {
             currentY += 16;
 
             const evtDetails = [
-                { label: 'Event Name', val: 'XploitX 2.0 CTF' },
+                { label: 'Event Name', val: 'XPLOITX 3rd Edition CTF' },
                 { label: 'Organized By', val: 'Department of Cybersecurity, Prathyusha Engineering College' },
                 { label: 'Date & Time', val: '10th February 2027, 8:00 AM to 11th February 2027, 4:00 PM' },
                 { label: 'Venue', val: 'Prathyusha Engineering College, Tiruvallur' },
-                { label: 'Purpose', val: 'Participation in XploitX 2.0 CTF' }
+                { label: 'Purpose', val: 'Participation in XPLOITX 3rd Edition CTF' }
             ];
 
             for (const item of evtDetails) {
@@ -304,7 +304,7 @@ async function generateODPdfInternal(teamObj, options = {}) {
             );
             doc.font('Times-Bold').text('On-Duty (OD) permission', { continued: true });
             doc.font('Times-Roman').text(' to the above-mentioned participants for attending and participating in the ', { continued: true });
-            doc.font('Times-Bold').text('XploitX 2.0 CTF', { continued: true });
+            doc.font('Times-Bold').text('XPLOITX 3rd Edition CTF', { continued: true });
             doc.font('Times-Roman').text('.');
 
             // 7. Signatures (matching XploitX_2_0_CTF_OD_Letter_2027.pdf)
@@ -433,8 +433,8 @@ async function generateRulesPdfInternal() {
 
             // Title & Subtitle (Centered)
             let y = 112;
-            doc.font('Helvetica-Bold').fontSize(22).fillColor('#0b1f3a')
-                .text('XPLOITX 2.0 \u2014 CTF Rules', leftX, y, { width: contentWidth, align: 'center' });
+            doc.font('Helvetica-Bold').fontSize(20).fillColor('#0b1f3a')
+                .text('XPLOITX 3rd Edition \u2014 CTF Rules', leftX, y, { width: contentWidth, align: 'center' });
             y += 28;
             doc.font('Helvetica-Bold').fontSize(11.5).fillColor('#334155')
                 .text('24 hours  |  Solo or team of up to 4', leftX, y, { width: contentWidth, align: 'center' });

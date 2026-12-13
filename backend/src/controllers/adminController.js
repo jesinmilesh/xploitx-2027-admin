@@ -692,7 +692,7 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
         const rulesPdfBuffer = await generateRulesPdfInternal();
         if (rulesPdfBuffer && Buffer.isBuffer(rulesPdfBuffer)) {
             attachments.push({
-                filename: 'XPLOITX_2_0_CTF_Rules.pdf',
+                filename: 'XPLOITX_3rd_Edition_CTF_Rules.pdf',
                 content: rulesPdfBuffer,
                 contentType: 'application/pdf'
             });
@@ -735,7 +735,7 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
 
             <p style="margin:0 0 12px 0;font-size:15px;color:#0f172a;">Dear <strong style="color:#065f46;">${escapeHtml(leaderName)}</strong>,</p>
             <p style="margin:0 0 10px 0;color:#334155;">Greetings from <strong style="color:#0f172a;">Team XploitX</strong>!</p>
-            <p style="margin:0 0 10px 0;color:#334155;">We are pleased to inform you that your payment for <strong style="color:#065f46;">XploitX 2.0 CTF</strong> has been successfully verified.</p>
+            <p style="margin:0 0 10px 0;color:#334155;">We are pleased to inform you that your payment for <strong style="color:#065f46;">XPLOITX 3rd Edition CTF</strong> has been successfully verified.</p>
             <p style="margin:0 0 18px 0;color:#334155;">Your team&rsquo;s registration is now officially confirmed for the event.</p>
 
             <!-- TEAM & REGISTRATION DETAILS -->
@@ -789,7 +789,7 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;">
                     <tr>
                         <td style="padding:4px 0;color:#64748b;width:130px;">Event</td>
-                        <td style="padding:4px 0;color:#0f172a;font-weight:700;">XploitX 2.0 CTF</td>
+                        <td style="padding:4px 0;color:#0f172a;font-weight:700;">XPLOITX 3rd Edition CTF</td>
                     </tr>
                     <tr>
                         <td style="padding:4px 0;color:#64748b;">Date &amp; Time</td>
@@ -818,14 +818,14 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
                 <ul style="margin:0;padding-left:18px;color:#065f46;font-size:13px;">
                     <li style="margin:4px 0;">Official <strong>On-Duty (OD) Letter (PDF)</strong></li>
                     <li style="margin:4px 0;">Official <strong>Attendance Check-In QR Code (PNG)</strong></li>
-                    <li style="margin:4px 0;">Official <strong>XploitX 2.0 CTF Rules (PDF)</strong></li>
+                    <li style="margin:4px 0;">Official <strong>XPLOITX 3rd Edition CTF Rules (PDF)</strong></li>
                 </ul>
             </div>
 
-            <p style="margin:14px 0 10px 0;color:#334155;">Your payment has been successfully verified, and your team is officially confirmed to participate in <strong style="color:#0f172a;">XploitX 2.0 Beta CTF</strong>.</p>
+            <p style="margin:14px 0 10px 0;color:#334155;">Your payment has been successfully verified, and your team is officially confirmed to participate in <strong style="color:#0f172a;">XPLOITX 3rd Edition CTF</strong>.</p>
             <p style="margin:0 0 10px 0;color:#334155;">Further information regarding the event, rules, guidelines, reporting time, and other instructions will be communicated to you through email.</p>
             <p style="margin:0 0 10px 0;color:#334155;">Please keep this email for your future reference and ensure that all team members are informed about the event details.</p>
-            <p style="margin:0 0 10px 0;color:#334155;">Thank you for participating in <strong style="color:#0f172a;">XploitX 2.0 Beta CTF</strong>.</p>
+            <p style="margin:0 0 10px 0;color:#334155;">Thank you for participating in <strong style="color:#0f172a;">XPLOITX 3rd Edition CTF</strong>.</p>
             <p style="margin:0 0 18px 0;color:#334155;">We look forward to welcoming your team and wish you the very best for the competition!</p>
 
             <div style="border-top:1px solid #e2e8f0;padding-top:14px;color:#64748b;font-size:13px;">
@@ -837,14 +837,14 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
             </div>
         </div>
         ${getEmailFooterHtml(true)}
-    `, `XPLOITX 2.0 CTF - Team Confirmed (${team.team_id})`);
+    `, `XPLOITX 3rd Edition CTF - Team Confirmed (${team.team_id})`);
 
     const text = [
         `Dear ${leaderName},`,
         '',
         'Greetings from Team XploitX!',
         '',
-        'We are pleased to inform you that your payment for XploitX 2.0 CTF has been successfully verified.',
+        'We are pleased to inform you that your payment for XPLOITX 3rd Edition CTF has been successfully verified.',
         '',
         'Your team’s registration is now officially confirmed for the event.',
         '',
@@ -860,19 +860,19 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
         membersTextList,
         '',
         'EVENT DETAILS',
-        'Event: XploitX 2.0 CTF',
+        'Event: XPLOITX 3rd Edition CTF',
         'Date & Time: 10th February 2027, 8:00 AM to 11th February 2027, 2:00 PM',
         'Venue: Prathyusha Engineering College, Tiruvallur',
         'Organized By: Department of Cybersecurity',
         'Institution: Prathyusha Engineering College',
         '',
-        'Your payment has been successfully verified, and your team is officially confirmed to participate in XploitX 2.0 Beta CTF.',
+        'Your payment has been successfully verified, and your team is officially confirmed to participate in XPLOITX 3rd Edition CTF.',
         'Further information regarding the event, rules, guidelines, reporting time, and other instructions will be communicated to you through email.',
         'Please keep this email for your future reference and ensure that all team members are informed about the event details.',
         '',
-        'Attached: Official On-Duty (OD) Letter (PDF), Attendance Check-In QR Code (PNG), and XploitX 2.0 CTF Rules (PDF).',
+        'Attached: Official On-Duty (OD) Letter (PDF), Attendance Check-In QR Code (PNG), and XPLOITX 3rd Edition CTF Rules (PDF).',
         '',
-        'Thank you for participating in XploitX 2.0 Beta CTF.',
+        'Thank you for participating in XPLOITX 3rd Edition CTF.',
         'We look forward to welcoming your team and wish you the very best for the competition!',
         '',
         'Regards,',
@@ -884,7 +884,7 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
 
     const res = await sendEmail({
         to: leaderEmail,
-        subject: `XploitX 2.0 CTF - Registration Confirmation, OD Letter, Attendance QR & Rules [${team.team_id}]`,
+        subject: `XPLOITX 3rd Edition CTF - Registration Confirmation, OD Letter, Attendance QR & Rules [${team.team_id}]`,
         text,
         html,
         attachments
