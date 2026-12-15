@@ -19,13 +19,34 @@ const {
 const { escapeRegex } = require('../security/sanitize');
 const { normalizePhoneDigits } = require('../../../shared/validators');
 const { EVENT_INFO } = require('../../../shared/constants');
+const { decryptAtRest } = require('../utils/decryptField');
+
+function decryptTeamFields(team) {
+    if (!team) return null;
+    const out = {
+        ...team,
+        transaction_id: decryptAtRest(team.transaction_id)
+    };
+    if (out.payment_proof_data) {
+        out.payment_proof_data = decryptAtRest(out.payment_proof_data);
+    }
+    return out;
+}
+
+function decryptMemberFields(member) {
+    if (!member) return null;
+    return {
+        ...member,
+        register_no: decryptAtRest(member.register_no)
+    };
+}
 
 function mapSqliteTeam(row) {
     if (!row) return null;
-    return {
+    return decryptTeamFields({
         ...row,
         id: String(row.id)
-    };
+    });
 }
 
 function mapMongoDoc(doc) {
@@ -42,7 +63,7 @@ async function findTeamById(teamId) {
     if (!cleanId) return null;
     if (isDbMongo()) {
         const team = await Team.findOne({ team_id: new RegExp(`^${escapeRegex(cleanId)}$`, 'i') }).lean();
-        return mapMongoDoc(team);
+        return decryptTeamFields(mapMongoDoc(team));
     }
     const db = getSqliteDb();
     if (db) {
@@ -55,7 +76,7 @@ async function findTeamByName(name) {
     const clean = String(name || '').trim();
     if (!clean) return null;
     if (isDbMongo()) {
-        return mapMongoDoc(await Team.findOne({ name: new RegExp(`^${escapeRegex(clean)}$`, 'i') }).lean());
+        return decryptTeamFields(mapMongoDoc(await Team.findOne({ name: new RegExp(`^${escapeRegex(clean)}$`, 'i') }).lean()));
     }
     const db = getSqliteDb();
     if (db) {
@@ -68,7 +89,7 @@ async function findTeamByUTR(utr) {
     const clean = String(utr || '').trim();
     if (!clean) return null;
     if (isDbMongo()) {
-        return mapMongoDoc(await Team.findOne({ transaction_id: new RegExp(`^${escapeRegex(clean)}$`, 'i') }).lean());
+        return decryptTeamFields(mapMongoDoc(await Team.findOne({ transaction_id: new RegExp(`^${escapeRegex(clean)}$`, 'i') }).lean()));
     }
     const db = getSqliteDb();
     if (db) {
@@ -167,12 +188,12 @@ async function getTeamMembers(team) {
     if (!team) return [];
     if (isDbMongo()) {
         const rows = await Member.find({ team_id: team.team_id }).lean();
-        return rows.map((m) => ({ ...m, id: String(m._id) }));
+        return rows.map((m) => decryptMemberFields({ ...m, id: String(m._id) }));
     }
     const db = getSqliteDb();
     if (db) {
         const rows = await db.all('SELECT * FROM members WHERE team_db_id = ? ORDER BY id ASC', [team.id]);
-        return rows.map((m) => ({ ...m, id: String(m.id) }));
+        return rows.map((m) => decryptMemberFields({ ...m, id: String(m.id) }));
     }
     return [];
 }
@@ -207,7 +228,7 @@ async function getAllTeamsData() {
         for (const m of allMembers) {
             const key = m.team_id;
             if (!memberMap.has(key)) memberMap.set(key, []);
-            memberMap.get(key).push({ ...m, id: String(m._id) });
+            memberMap.get(key).push(decryptMemberFields({ ...m, id: String(m._id) }));
         }
 
         const attMap = new Map();
@@ -219,7 +240,7 @@ async function getAllTeamsData() {
             const members = memberMap.get(t.team_id) || [];
             const att = attMap.get(t.team_id);
             const leader = members.find((m) => m.role === 'LEADER') || members[0];
-            return {
+            return decryptTeamFields({
                 ...t,
                 id: String(t._id),
                 members,
@@ -227,7 +248,7 @@ async function getAllTeamsData() {
                 leader_phone: leader ? leader.phone : (att ? att.team_leader_phone : ''),
                 attendance_status: att ? att.status : 'ABSENT',
                 entry_time: att ? att.entry_time : null
-            };
+            });
         }).sort((a, b) => String(a.team_id || '').localeCompare(String(b.team_id || ''), undefined, { numeric: true, sensitivity: 'base' }));
     }
 
@@ -243,7 +264,7 @@ async function getAllTeamsData() {
         for (const m of allMembers) {
             const key = String(m.team_db_id);
             if (!memberMap.has(key)) memberMap.set(key, []);
-            memberMap.get(key).push({ ...m, id: String(m.id) });
+            memberMap.get(key).push(decryptMemberFields({ ...m, id: String(m.id) }));
         }
 
         const attMap = new Map();
@@ -255,7 +276,7 @@ async function getAllTeamsData() {
             const members = memberMap.get(String(t.id)) || [];
             const att = attMap.get(t.team_id);
             const leader = members.find((m) => m.role === 'LEADER') || members[0];
-            return {
+            return decryptTeamFields({
                 ...t,
                 id: String(t.id),
                 members,
@@ -263,7 +284,7 @@ async function getAllTeamsData() {
                 leader_phone: leader ? leader.phone : (att ? att.team_leader_phone : ''),
                 attendance_status: att ? att.status : 'ABSENT',
                 entry_time: att ? att.entry_time : null
-            };
+            });
         }).sort((a, b) => String(a.team_id || '').localeCompare(String(b.team_id || ''), undefined, { numeric: true, sensitivity: 'base' }));
     }
     return [];

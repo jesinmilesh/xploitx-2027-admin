@@ -11,6 +11,7 @@ const { verifySessionToken, isTokenRevoked } = require('../security/secrets');
 const { normalizeRole } = require('../security/rbac');
 const { extractToken } = require('../middleware/authMiddleware');
 const { findTeamById } = require('../services/dataAccess');
+const { decryptAtRest } = require('../utils/decryptField');
 
 async function authorizeUploadViewer(req, requestedFilename) {
     // 1. Check Admin session (cookie or header)
@@ -65,16 +66,22 @@ async function readStoredProofFile(safeFilename) {
     } else if (isDbMongo()) {
         const doc = await PaymentProofBlob.findOne({ filename: safeFilename }).lean();
         if (doc && doc.data_base64) {
-            fileBuf = Buffer.from(doc.data_base64, 'base64');
-            mimeType = doc.mime_type || mimeType;
+            const plainBase64 = decryptAtRest(doc.data_base64);
+            if (plainBase64) {
+                fileBuf = Buffer.from(plainBase64, 'base64');
+                mimeType = doc.mime_type || mimeType;
+            }
         }
     } else {
         const db = getSqliteDb();
         if (db) {
             const row = await db.get('SELECT mime_type, data_base64 FROM payment_proof_blobs WHERE filename = ?', [safeFilename]);
             if (row && row.data_base64) {
-                fileBuf = Buffer.from(row.data_base64, 'base64');
-                mimeType = row.mime_type || mimeType;
+                const plainBase64 = decryptAtRest(row.data_base64);
+                if (plainBase64) {
+                    fileBuf = Buffer.from(plainBase64, 'base64');
+                    mimeType = row.mime_type || mimeType;
+                }
             }
         }
     }
@@ -125,7 +132,7 @@ async function getAdminTeamPaymentProof(req, res) {
         return res.status(404).json({ error: 'Team not found.' });
     }
 
-    const rawInline = team.payment_proof_data || (team.payment_proof && String(team.payment_proof).startsWith('data:') ? team.payment_proof : null);
+    const rawInline = decryptAtRest(team.payment_proof_data) || (team.payment_proof && String(team.payment_proof).startsWith('data:') ? team.payment_proof : null);
     if (rawInline && typeof rawInline === 'string') {
         const trimmed = rawInline.trim();
         const dataMatch = trimmed.match(/^data:(image\/[a-zA-Z0-9.+-]+|application\/pdf);base64,(.+)$/s);
