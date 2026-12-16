@@ -888,8 +888,16 @@ async function sendConfirmationEmailToTeam(team, members, options = {}) {
         text,
         html,
         attachments
-    }).catch(() => ({ success: false }));
-    return Boolean(res && res.success);
+    }).catch((err) => ({ success: false, error: err && err.message }));
+    const ok = Boolean(res && res.success);
+    await logActivity(
+        ok ? 'EMAIL DISPATCHED' : 'EMAIL DISPATCH FAILED',
+        ok
+            ? `Confirmation email (OD Letter, Attendance QR & Rules) sent to "${leaderEmail}" for Team [${team.team_id}]`
+            : `Failed to send confirmation email to "${leaderEmail}" for Team [${team.team_id}]${res && res.error ? `: ${res.error}` : ''}`,
+        { actor: options.actor || 'Admin', actorRole: 'admin' }
+    );
+    return ok;
 }
 
 async function verifyPaymentAdmin(req, res) {
@@ -1571,10 +1579,13 @@ async function getActivityLogsAdmin(req, res) {
     let rows = [];
     if (isDbMongo()) {
         const query = includeHoneypot ? {} : { action: { $ne: 'HONEYPOT INTERCEPT' } };
-        const [opLogs, attAuditRows] = await Promise.all([
-            ActivityLog.find(query).sort({ created_at: -1, _id: -1 }).limit(500).lean(),
+        const [opLogs, attAuditRows, verifiedEmailRows] = await Promise.all([
+            ActivityLog.find(query).sort({ created_at: -1, _id: -1 }).limit(1000).lean(),
             mongoose.connection.db
                 ? mongoose.connection.db.collection('attendanceauditlogs').find({}).sort({ created_at: -1, _id: -1 }).limit(100).toArray().catch(() => [])
+                : Promise.resolve([]),
+            mongoose.connection.db
+                ? mongoose.connection.db.collection('verifiedemails').find({}).sort({ verified_at: -1, _id: -1 }).limit(100).toArray().catch(() => [])
                 : Promise.resolve([])
         ]);
 
@@ -1602,11 +1613,45 @@ async function getActivityLogsAdmin(req, res) {
             };
         });
 
-        rows = [...mappedOp, ...mappedAttAudit].sort(
+        const existingOtpLogs = mappedOp
+            .filter((r) => String(r.action || '').toUpperCase().includes('OTP'))
+            .map((r) => ({
+                details: String(r.details || '').toLowerCase(),
+                time: r.created_at ? new Date(r.created_at).getTime() : 0
+            }));
+
+        const mappedVerifiedEmails = verifiedEmailRows
+            .filter((row) => {
+                const em = String(row.email || '').toLowerCase();
+                if (!em) return false;
+                const vTime = row.verified_at ? new Date(row.verified_at).getTime() : 0;
+                return !existingOtpLogs.some(
+                    (o) => o.details.includes(em) && Math.abs(o.time - vTime) < 5 * 60 * 1000
+                );
+            })
+            .map((row) => {
+                const ts = row.verified_at
+                    ? new Date(row.verified_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false }).replace(',', '') + ' IST'
+                    : '';
+                const details = `Email address "${row.email}" verified via OTP`;
+                return {
+                    id: String(row._id || ''),
+                    timestamp: ts,
+                    actor: row.email || 'SYSTEM',
+                    actor_role: 'system',
+                    action: 'OTP VERIFIED',
+                    details,
+                    source: 'xploitxctf.me',
+                    formatted: `[${ts}] [OTP VERIFIED] [${row.email || 'SYSTEM'}] ${details}`,
+                    created_at: row.verified_at || new Date(0)
+                };
+            });
+
+        rows = [...mappedOp, ...mappedAttAudit, ...mappedVerifiedEmails].sort(
             (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
         );
     } else {
-        const rawRows = await getSqliteDb().all('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 500');
+        const rawRows = await getSqliteDb().all('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 1000');
         rows = rawRows
             .filter((r) => includeHoneypot || String(r.action || '').toUpperCase() !== 'HONEYPOT INTERCEPT')
             .map((r) => ({ ...r, source: classifyLogSource(r) }));

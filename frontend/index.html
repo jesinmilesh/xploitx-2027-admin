@@ -4045,7 +4045,13 @@
     }
 
     function formatLogDateTime(timestamp, createdAt) {
-      const raw = createdAt || timestamp || '';
+      let raw = createdAt || timestamp || '';
+      if (typeof raw === 'string') {
+        const istMatch = raw.trim().match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s*IST$/i);
+        if (istMatch) {
+          raw = `${istMatch[1]}T${istMatch[2]}+05:30`;
+        }
+      }
       if (raw) {
         const parsed = new Date(raw);
         if (!Number.isNaN(parsed.getTime())) {
