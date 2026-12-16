@@ -4194,7 +4194,7 @@
       } else if (currentActivityLogFilter === 'OTP') {
         filtered = filtered.filter(l => {
           const a = l.action.toUpperCase();
-          return a.includes('OTP') || a.includes('EMAIL') || a.includes('MAIL');
+          return a.includes('OTP') || a.includes('EMAIL') || a.includes('MAIL') || a === 'PORTAL LOGIN' || a === 'PORTAL LOGIN FAILED' || a === 'ADMIN MFA FAILED';
         });
       } else if (currentActivityLogFilter === 'REGISTRATION') {
         filtered = filtered.filter(l => {

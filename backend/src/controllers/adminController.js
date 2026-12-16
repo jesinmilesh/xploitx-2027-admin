@@ -1579,13 +1579,19 @@ async function getActivityLogsAdmin(req, res) {
     let rows = [];
     if (isDbMongo()) {
         const query = includeHoneypot ? {} : { action: { $ne: 'HONEYPOT INTERCEPT' } };
-        const [opLogs, attAuditRows, verifiedEmailRows] = await Promise.all([
+        const [opLogs, attAuditRows, verifiedEmailRows, activeOtpRows, activePhoneOtpRows] = await Promise.all([
             ActivityLog.find(query).sort({ created_at: -1, _id: -1 }).limit(1000).lean(),
             mongoose.connection.db
                 ? mongoose.connection.db.collection('attendanceauditlogs').find({}).sort({ created_at: -1, _id: -1 }).limit(100).toArray().catch(() => [])
                 : Promise.resolve([]),
             mongoose.connection.db
                 ? mongoose.connection.db.collection('verifiedemails').find({}).sort({ verified_at: -1, _id: -1 }).limit(100).toArray().catch(() => [])
+                : Promise.resolve([]),
+            models.Otp
+                ? models.Otp.find({}).sort({ last_sent_at: -1, created_at: -1, _id: -1 }).limit(50).lean().catch(() => [])
+                : Promise.resolve([]),
+            mongoose.connection.db
+                ? mongoose.connection.db.collection('phoneotps').find({}).sort({ last_sent_at: -1, created_at: -1, _id: -1 }).limit(50).toArray().catch(() => [])
                 : Promise.resolve([])
         ]);
 
@@ -1647,14 +1653,58 @@ async function getActivityLogsAdmin(req, res) {
                 };
             });
 
-        rows = [...mappedOp, ...mappedAttAudit, ...mappedVerifiedEmails].sort(
+        const mapActiveOtp = (row, channel) => {
+            const target = row.email || row.phone || 'Unknown';
+            const when = row.last_sent_at || row.created_at || new Date();
+            const ts = new Date(when).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false }).replace(',', '') + ' IST';
+            const purpose = row.purpose || 'verification';
+            const details = `Active ${channel} OTP (${purpose}) pending for "${target}" (attempts: ${row.attempts || 0})`;
+            return {
+                id: String(row._id || ''),
+                timestamp: ts,
+                actor: target,
+                actor_role: 'system',
+                action: 'OTP PENDING',
+                details,
+                source: 'xploitxctf.me',
+                formatted: `[${ts}] [OTP PENDING] [${target}] ${details}`,
+                created_at: when
+            };
+        };
+
+        const mappedActiveOtps = [
+            ...activeOtpRows.map((r) => mapActiveOtp(r, 'email')),
+            ...activePhoneOtpRows.map((r) => mapActiveOtp(r, 'phone'))
+        ];
+
+        rows = [...mappedOp, ...mappedAttAudit, ...mappedVerifiedEmails, ...mappedActiveOtps].sort(
             (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
         );
     } else {
-        const rawRows = await getSqliteDb().all('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 1000');
-        rows = rawRows
-            .filter((r) => includeHoneypot || String(r.action || '').toUpperCase() !== 'HONEYPOT INTERCEPT')
-            .map((r) => ({ ...r, source: classifyLogSource(r) }));
+        const db = getSqliteDb();
+        const rawRows = await db.all('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 1000');
+        const activeOtps = await db.all('SELECT email, purpose, attempts, last_sent_at, created_at FROM otps ORDER BY id DESC LIMIT 50').catch(() => []);
+        const mappedSqliteOtps = activeOtps.map((r) => {
+            const target = r.email || 'Unknown';
+            const when = r.last_sent_at || r.created_at || '';
+            const details = `Active email OTP (${r.purpose || 'verification'}) pending for "${target}" (attempts: ${r.attempts || 0})`;
+            return {
+                timestamp: when,
+                actor: target,
+                actor_role: 'system',
+                action: 'OTP PENDING',
+                details,
+                source: 'xploitxctf.me',
+                formatted: `[${when}] [OTP PENDING] [${target}] ${details}`,
+                created_at: when
+            };
+        });
+        rows = [
+            ...rawRows
+                .filter((r) => includeHoneypot || String(r.action || '').toUpperCase() !== 'HONEYPOT INTERCEPT')
+                .map((r) => ({ ...r, source: classifyLogSource(r) })),
+            ...mappedSqliteOtps
+        ].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
     }
     const logText = rows.map((r) => r.formatted || `[${r.timestamp || r.created_at || ''}] [${r.action || 'LOG'}] [${r.actor || 'SYSTEM'}] ${r.details || ''}`).join('\n');
     return res.json({ success: true, logs: rows, log: logText });
