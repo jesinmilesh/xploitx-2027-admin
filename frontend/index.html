@@ -2298,7 +2298,7 @@
                 <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-mono text-[10px] font-bold uppercase flex-shrink-0 mt-0.5">${escapeHtml(log.action)}</span>
                 <div class="flex-1 min-w-0">
                   <div class="text-slate-800 text-xs leading-snug truncate">${escapeHtml(log.details)}</div>
-                  <div class="text-[10px] text-slate-400 font-mono mt-0.5">${escapeHtml(log.source)} • ${escapeHtml(log.timeStr)}</div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5">By: ${escapeHtml(log.actor || 'SYSTEM')} • ${escapeHtml(log.source)} • ${escapeHtml(log.timeStr)}</div>
                 </div>
               </div>
             `;
@@ -4204,9 +4204,12 @@
 
         html += `
           <div class="p-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div class="flex items-start sm:items-center gap-2 flex-1 min-w-0 flex-wrap sm:flex-nowrap">
+            <div class="flex items-start sm:items-center gap-2 flex-1 min-w-0 flex-wrap">
               <span class="px-2 py-0.5 rounded-md font-mono font-bold text-[10px] uppercase border ${badgeClass} flex-shrink-0">${escapeHtml(action)}</span>
               <span class="px-2 py-0.5 rounded-md font-mono text-[10px] border ${sourceClass} flex-shrink-0">${escapeHtml(log.source)}</span>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] bg-slate-100 text-slate-700 border border-slate-200 flex-shrink-0">
+                <i class="fas fa-user text-[9px] text-slate-400"></i>By: ${escapeHtml(log.actor || 'SYSTEM')}
+              </span>
               <span class="text-slate-800 font-medium break-words">${escapeHtml(details)}</span>
             </div>
             <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-500 bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded-md flex-shrink-0 whitespace-nowrap">
