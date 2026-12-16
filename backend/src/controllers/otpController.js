@@ -20,6 +20,7 @@ const {
     verifyPhoneOtpSchema
 } = require('../validators/schemas');
 const { findRegistrationByEmail, findRegistrationByPhone } = require('../services/dataAccess');
+const { logActivity } = require('../utils/logger');
 
 async function checkEmailAvailability(req, res) {
     if (!isDbMongo() && !getSqliteDb()) {
@@ -89,11 +90,22 @@ async function sendVerificationOtp(req, res) {
     });
 
     if (!dispatchRes.success) {
+        await logActivity('OTP DISPATCH FAILED', `Failed to dispatch ${purpose} OTP to "${email}": ${dispatchRes.error}`, {
+            actor: email,
+            actorRole: 'system',
+            ip: req.ip
+        });
         return res.status(dispatchRes.statusCode || 502).json({
             error: dispatchRes.error,
             cooldownRemaining: dispatchRes.cooldownRemaining || 0
         });
     }
+
+    await logActivity('OTP SENT', `Verification OTP (${purpose}) dispatched to "${email}"`, {
+        actor: email,
+        actorRole: 'system',
+        ip: req.ip
+    });
 
     return res.json({
         success: true,
@@ -115,8 +127,19 @@ async function verifyEmailOtpHandler(req, res) {
     const { email, otp, purpose } = parsed.data;
     const result = await verifyEmailOtp({ email, inputOtp: otp, purpose });
     if (!result.success) {
+        await logActivity('OTP FAILED', `Failed ${purpose} OTP verification for "${email}": ${result.error}`, {
+            actor: email,
+            actorRole: 'system',
+            ip: req.ip
+        });
         return res.status(400).json({ error: result.error });
     }
+
+    await logActivity('OTP VERIFIED', `Email "${email}" verified via ${purpose} OTP`, {
+        actor: email,
+        actorRole: 'system',
+        ip: req.ip
+    });
 
     const emailVerificationToken = createEmailVerificationToken(email);
     return res.json({
@@ -156,11 +179,22 @@ async function sendPhoneOtpHandler(req, res) {
 
     const dispatchRes = await sendPhoneOtpChallenge({ phone: cleanPhone, purpose: parsed.data.purpose });
     if (!dispatchRes.success) {
+        await logActivity('OTP DISPATCH FAILED', `Failed to dispatch ${purpose} OTP to "${email}": ${dispatchRes.error}`, {
+            actor: email,
+            actorRole: 'system',
+            ip: req.ip
+        });
         return res.status(dispatchRes.statusCode || 502).json({
             error: dispatchRes.error,
             cooldownRemaining: dispatchRes.cooldownRemaining || 0
         });
     }
+
+    await logActivity('OTP SENT', `Verification OTP (${purpose}) dispatched to "${email}"`, {
+        actor: email,
+        actorRole: 'system',
+        ip: req.ip
+    });
 
     return res.json({
         success: true,
