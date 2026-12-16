@@ -4082,10 +4082,21 @@
         const action = String(item.action || 'LOG').trim();
         const actor = String(item.actor || 'SYSTEM').trim();
         const details = String(item.details || '').trim();
-        const timeStr = formatLogDateTime(item.timestamp, item.created_at);
+        const timeStr = (item.timeStr && item.timeStr !== 'Time unavailable')
+          ? item.timeStr
+          : formatLogDateTime(item.timestamp, item.created_at);
         const source = item.source || inferLogSource(action, item.actor_role);
         const formatted = item.formatted || `[${timeStr}] [${action}] [${actor}] ${details}`;
-        return { action, actor, details, timeStr, source, formatted };
+        return {
+          action,
+          actor,
+          details,
+          timeStr,
+          timestamp: item.timestamp || '',
+          created_at: item.created_at || null,
+          source,
+          formatted
+        };
       }
       const line = String(item || '').trim();
       const bracketMatch = line.match(/^\[(.*?)\]\s*\[(.*?)\]\s*(?:\[(.*?)\]\s*)?(.*)$/);
