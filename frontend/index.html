@@ -1467,6 +1467,9 @@
             <div class="flex items-center gap-1.5 flex-wrap text-xs">
               <span class="font-bold text-slate-500 mr-1">Filter:</span>
               <button class="filter-btn active" id="log-filter-all" onclick="filterActivityLogs('ALL', this)">All Logs</button>
+              <button class="filter-btn" id="log-filter-main" onclick="filterActivityLogs('SOURCE_MAIN', this)">xploitxctf.me</button>
+              <button class="filter-btn" id="log-filter-att" onclick="filterActivityLogs('SOURCE_ATTENDANCE', this)">xploitx-attendance</button>
+              <button class="filter-btn" id="log-filter-dash" onclick="filterActivityLogs('SOURCE_DASHBOARD', this)">xploitx-dashboard</button>
               <button class="filter-btn" id="log-filter-login" onclick="filterActivityLogs('LOGIN', this)">Logins</button>
               <button class="filter-btn" id="log-filter-otp" onclick="filterActivityLogs('OTP', this)">OTP &amp; Emails</button>
               <button class="filter-btn" id="log-filter-reg" onclick="filterActivityLogs('REGISTRATION', this)">Registrations</button>
@@ -2283,17 +2286,14 @@
         } else {
           const recentLogs = rawActivityLogs.slice(0, 6);
           let html = '';
-          recentLogs.forEach(line => {
-            const match = line.match(/^\[(.*?)\]\s*([^:]+):\s*(.*)$/);
-            const timeStr = match ? match[1] : '';
-            const action = match ? match[2].trim() : 'LOG';
-            const details = match ? match[3].trim() : line;
+          recentLogs.forEach(item => {
+            const log = normalizeActivityLogEntry(item);
             html += `
               <div class="p-2.5 rounded-xl border border-slate-100 bg-slate-50/80 flex items-start gap-2.5 text-xs">
-                <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-mono text-[10px] font-bold uppercase flex-shrink-0 mt-0.5">${action}</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-mono text-[10px] font-bold uppercase flex-shrink-0 mt-0.5">${escapeHtml(log.action)}</span>
                 <div class="flex-1 min-w-0">
-                  <div class="text-slate-800 text-xs leading-snug truncate">${escapeHtml(details)}</div>
-                  <div class="text-[10px] text-slate-400 font-mono mt-0.5">${timeStr}</div>
+                  <div class="text-slate-800 text-xs leading-snug truncate">${escapeHtml(log.details)}</div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5">${escapeHtml(log.source)} • ${escapeHtml(log.timeStr)}</div>
                 </div>
               </div>
             `;
@@ -4030,6 +4030,44 @@
     let rawActivityLogs = [];
     let currentActivityLogFilter = 'ALL';
 
+    function inferLogSource(action, actorRole) {
+      const act = String(action || '').toUpperCase();
+      const role = String(actorRole || '').toLowerCase();
+      if (act.startsWith('ATTENDANCE') || role === 'attendance') return 'xploitx-attendance.vercel.app';
+      if (act.startsWith('OPS ') || act.startsWith('ANNOUNCEMENT') || act.startsWith('TASK') || act.startsWith('MILESTONE') || act.startsWith('DAILY REPORT') || act.startsWith('EXPENSE')) return 'xploitx-dashboard.vercel.app';
+      if (act.includes('OTP') || act.startsWith('EMAIL') || act.includes('REGISTERED') || act.includes('REGISTRATION') || act.startsWith('INTERNATIONAL') || act.startsWith('PORTAL ') || act === 'OD LETTER DOWNLOADED') return 'xploitxctf.me';
+      return 'Admin Console';
+    }
+
+    function normalizeActivityLogEntry(item) {
+      if (item && typeof item === 'object') {
+        const action = String(item.action || 'LOG').trim();
+        const actor = String(item.actor || 'SYSTEM').trim();
+        const details = String(item.details || '').trim();
+        const timeStr = String(item.timestamp || item.created_at || '').trim();
+        const source = item.source || inferLogSource(action, item.actor_role);
+        const formatted = item.formatted || `[${timeStr}] [${action}] [${actor}] ${details}`;
+        return { action, actor, details, timeStr, source, formatted };
+      }
+      const line = String(item || '').trim();
+      const bracketMatch = line.match(/^\[(.*?)\]\s*\[(.*?)\]\s*(?:\[(.*?)\]\s*)?(.*)$/);
+      if (bracketMatch) {
+        const timeStr = bracketMatch[1] || '';
+        const action = (bracketMatch[2] || 'LOG').trim();
+        const actor = (bracketMatch[3] || 'SYSTEM').trim();
+        const details = (bracketMatch[4] || '').trim();
+        return { action, actor, details, timeStr, source: inferLogSource(action, ''), formatted: line };
+      }
+      const colonMatch = line.match(/^\[(.*?)\]\s*([^:]+):\s*(.*)$/);
+      if (colonMatch) {
+        const timeStr = colonMatch[1] || '';
+        const action = (colonMatch[2] || 'LOG').trim();
+        const details = (colonMatch[3] || '').trim();
+        return { action, actor: 'SYSTEM', details, timeStr, source: inferLogSource(action, ''), formatted: line };
+      }
+      return { action: 'LOG', actor: 'SYSTEM', details: line, timeStr: '', source: 'Admin Console', formatted: line };
+    }
+
     async function loadAdminActivityLogs() {
       if (!inMemoryAdminToken || !isAdministratorUser()) return;
       try {
@@ -4039,9 +4077,9 @@
         if (res.ok) {
           const data = await res.json();
           if (data && Array.isArray(data.logs)) {
-            rawActivityLogs = data.logs.map(r => r.formatted || `[${r.timestamp || r.created_at || ''}] ${r.action || 'LOG'}: ${r.details || ''}`).filter(Boolean);
+            rawActivityLogs = data.logs.map(normalizeActivityLogEntry);
           } else if (data && typeof data.log === 'string') {
-            rawActivityLogs = data.log.split('\n').map(l => l.trim()).filter(Boolean);
+            rawActivityLogs = data.log.split('\n').map(l => l.trim()).filter(Boolean).map(normalizeActivityLogEntry);
           } else {
             rawActivityLogs = [];
           }
@@ -4067,23 +4105,47 @@
       const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
       if (!stream) return;
 
-      let filtered = [...rawActivityLogs];
-      if (currentActivityLogFilter === 'LOGIN') {
-        filtered = filtered.filter(l => l.includes('LOGIN') || l.includes('LOGOUT'));
+      let filtered = rawActivityLogs.map(normalizeActivityLogEntry);
+      if (currentActivityLogFilter === 'SOURCE_MAIN') {
+        filtered = filtered.filter(l => l.source === 'xploitxctf.me');
+      } else if (currentActivityLogFilter === 'SOURCE_ATTENDANCE') {
+        filtered = filtered.filter(l => l.source === 'xploitx-attendance.vercel.app');
+      } else if (currentActivityLogFilter === 'SOURCE_DASHBOARD') {
+        filtered = filtered.filter(l => l.source === 'xploitx-dashboard.vercel.app');
+      } else if (currentActivityLogFilter === 'LOGIN') {
+        filtered = filtered.filter(l => l.action.toUpperCase().includes('LOGIN') || l.action.toUpperCase().includes('LOGOUT'));
       } else if (currentActivityLogFilter === 'OTP') {
-        filtered = filtered.filter(l => l.includes('OTP') || l.includes('EMAIL'));
+        filtered = filtered.filter(l => {
+          const a = l.action.toUpperCase();
+          return a.includes('OTP') || a.includes('EMAIL') || a.includes('MAIL');
+        });
       } else if (currentActivityLogFilter === 'REGISTRATION') {
-        filtered = filtered.filter(l => l.includes('REGISTRATION'));
+        filtered = filtered.filter(l => {
+          const a = l.action.toUpperCase();
+          return a.includes('REGISTRATION') || a.includes('REGISTERED') || a === 'INTERNATIONAL INTEREST';
+        });
       } else if (currentActivityLogFilter === 'MODIFIED') {
-        filtered = filtered.filter(l => l.includes('MODIFIED') || l.includes('UPDATE'));
+        filtered = filtered.filter(l => {
+          const a = l.action.toUpperCase();
+          return a.includes('MODIFIED') || a.includes('UPDATE') || a.includes('CREATED') || a.includes('PUBLISHED');
+        });
       } else if (currentActivityLogFilter === 'STATUS') {
-        filtered = filtered.filter(l => l.includes('STATUS') || l.includes('VERIFIED') || l.includes('REJECT') || l.includes('RESTORE'));
+        filtered = filtered.filter(l => {
+          const a = l.action.toUpperCase();
+          return a.includes('STATUS') || a.includes('VERIFIED') || a.includes('REJECT') || a.includes('RESTORE') || a.includes('ATTENDANCE MARKED') || a.includes('ATTENDANCE AUDIT');
+        });
       } else if (currentActivityLogFilter === 'DELETE') {
-        filtered = filtered.filter(l => l.includes('DELETE'));
+        filtered = filtered.filter(l => l.action.toUpperCase().includes('DELETE'));
       }
 
       if (query) {
-        filtered = filtered.filter(l => l.toLowerCase().includes(query));
+        filtered = filtered.filter(l =>
+          l.formatted.toLowerCase().includes(query) ||
+          l.source.toLowerCase().includes(query) ||
+          l.actor.toLowerCase().includes(query) ||
+          l.action.toLowerCase().includes(query) ||
+          l.details.toLowerCase().includes(query)
+        );
       }
 
       if (filtered.length === 0) {
@@ -4092,25 +4154,31 @@
       }
 
       let html = '';
-      filtered.forEach(line => {
-        const match = line.match(/^\[(.*?)\]\s*([^:]+):\s*(.*)$/);
-        const timeStr = match ? match[1] : '';
-        const action = match ? match[2].trim() : 'LOG';
-        const details = match ? match[3].trim() : line;
+      filtered.forEach(log => {
+        const action = log.action;
+        const details = log.details || log.formatted;
+        const timeStr = log.timeStr;
 
         let badgeClass = 'bg-slate-100 text-slate-800 border-slate-200';
-        if (action.includes('VERIFIED') || action.includes('APPROVED')) badgeClass = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+        if (action.includes('VERIFIED') || action.includes('APPROVED') || action.includes('MARKED') || action.includes('AUDIT')) badgeClass = 'bg-emerald-50 text-emerald-800 border-emerald-200';
         else if (action.includes('REJECT') || action.includes('DELETE') || action.includes('FAILED')) badgeClass = 'bg-rose-50 text-rose-800 border-rose-200';
         else if (action.includes('LOGIN') || action.includes('LOGOUT')) badgeClass = 'bg-blue-50 text-blue-800 border-blue-200';
-        else if (action.includes('REGISTRATION')) badgeClass = 'bg-amber-50 text-amber-800 border-amber-200';
+        else if (action.includes('REGISTERED') || action.includes('REGISTRATION') || action.includes('INTERNATIONAL')) badgeClass = 'bg-amber-50 text-amber-800 border-amber-200';
+        else if (action.includes('OTP') || action.includes('EMAIL')) badgeClass = 'bg-violet-50 text-violet-800 border-violet-200';
+
+        let sourceClass = 'bg-slate-100 text-slate-600 border-slate-200';
+        if (log.source === 'xploitxctf.me') sourceClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        else if (log.source === 'xploitx-attendance.vercel.app') sourceClass = 'bg-sky-50 text-sky-700 border-sky-200';
+        else if (log.source === 'xploitx-dashboard.vercel.app') sourceClass = 'bg-indigo-50 text-indigo-700 border-indigo-200';
 
         html += `
           <div class="p-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div class="flex items-start sm:items-center gap-2.5 flex-1 min-w-0">
-              <span class="px-2 py-0.5 rounded-md font-mono font-bold text-[10px] uppercase border ${badgeClass} flex-shrink-0">${action}</span>
-              <span class="text-slate-800 font-medium truncate">${escapeHtml(details)}</span>
+            <div class="flex items-start sm:items-center gap-2 flex-1 min-w-0 flex-wrap sm:flex-nowrap">
+              <span class="px-2 py-0.5 rounded-md font-mono font-bold text-[10px] uppercase border ${badgeClass} flex-shrink-0">${escapeHtml(action)}</span>
+              <span class="px-2 py-0.5 rounded-md font-mono text-[10px] border ${sourceClass} flex-shrink-0">${escapeHtml(log.source)}</span>
+              <span class="text-slate-800 font-medium break-words">${escapeHtml(details)}</span>
             </div>
-            <span class="text-[11px] font-mono text-slate-400 flex-shrink-0">${timeStr}</span>
+            <span class="text-[11px] font-mono text-slate-400 flex-shrink-0">${escapeHtml(timeStr)}</span>
           </div>
         `;
       });
@@ -4118,7 +4186,7 @@
     }
 
     function exportActivityLogText() {
-      const text = rawActivityLogs.join('\n');
+      const text = rawActivityLogs.map(r => normalizeActivityLogEntry(r).formatted).join('\n');
       const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);

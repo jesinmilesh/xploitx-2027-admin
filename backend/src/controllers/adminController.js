@@ -1528,21 +1528,90 @@ function isAdministratorUsername(user) {
     return String((user && user.username) || '').trim().toLowerCase() === 'administrator';
 }
 
+function classifyLogSource(row) {
+    const action = String((row && row.action) || '').toUpperCase();
+    const role = String((row && row.actor_role) || '').toLowerCase();
+    if (action.startsWith('ATTENDANCE') || role === 'attendance') {
+        return 'xploitx-attendance.vercel.app';
+    }
+    if (
+        action.startsWith('OPS ') ||
+        action.startsWith('ANNOUNCEMENT') ||
+        action.startsWith('TASK') ||
+        action.startsWith('MILESTONE') ||
+        action.startsWith('DAILY REPORT') ||
+        action.startsWith('EXPENSE')
+    ) {
+        return 'xploitx-dashboard.vercel.app';
+    }
+    if (
+        action.includes('OTP') ||
+        action.startsWith('EMAIL') ||
+        action.includes('REGISTERED') ||
+        action.includes('REGISTRATION') ||
+        action.startsWith('INTERNATIONAL') ||
+        action.startsWith('PORTAL ') ||
+        action === 'OD LETTER DOWNLOADED' ||
+        action.startsWith('HONEYPOT')
+    ) {
+        return 'xploitxctf.me';
+    }
+    return 'Admin Console';
+}
+
 async function getActivityLogsAdmin(req, res) {
     if (!isAdministratorUsername(req.user)) {
         return res.status(403).json({ error: 'Access denied: Activity logs are restricted to the Administrator login only.' });
     }
     if (!isDbMongo() && !getSqliteDb()) {
-        const mem = global.__xploitxMemoryLogs || [];
+        const mem = (global.__xploitxMemoryLogs || []).map((r) => ({ ...r, source: classifyLogSource(r) }));
         return res.json({ success: true, logs: mem, log: mem.map((r) => r.formatted || `[${r.timestamp || ''}] ${r.action || 'LOG'}: ${r.details || ''}`).join('\n') });
     }
+    const includeHoneypot = String((req.query && req.query.includeHoneypot) || '').toLowerCase() === 'true';
     let rows = [];
     if (isDbMongo()) {
-        rows = (await ActivityLog.find().sort({ created_at: -1 }).limit(200).lean()).map(mapMongoDoc);
+        const query = includeHoneypot ? {} : { action: { $ne: 'HONEYPOT INTERCEPT' } };
+        const [opLogs, attAuditRows] = await Promise.all([
+            ActivityLog.find(query).sort({ created_at: -1, _id: -1 }).limit(500).lean(),
+            mongoose.connection.db
+                ? mongoose.connection.db.collection('attendanceauditlogs').find({}).sort({ created_at: -1, _id: -1 }).limit(100).toArray().catch(() => [])
+                : Promise.resolve([])
+        ]);
+
+        const mappedOp = opLogs.map((doc) => {
+            const mapped = mapMongoDoc(doc);
+            return { ...mapped, source: classifyLogSource(mapped) };
+        });
+
+        const mappedAttAudit = attAuditRows.map((row) => {
+            const ts = row.created_at
+                ? new Date(row.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false }).replace(',', '') + ' IST'
+                : '';
+            const actor = row.marked_by || 'Attendance Portal';
+            const details = `Team [${row.team_id || '-'}] attendance ${row.status || 'UPDATED'} (${row.present_count ?? 0}/${row.total_count ?? 0})`;
+            return {
+                id: String(row._id || ''),
+                timestamp: ts,
+                actor,
+                actor_role: 'attendance',
+                action: 'ATTENDANCE AUDIT',
+                details,
+                source: 'xploitx-attendance.vercel.app',
+                formatted: `[${ts}] [ATTENDANCE AUDIT] [${actor}] ${details}`,
+                created_at: row.created_at || new Date(0)
+            };
+        });
+
+        rows = [...mappedOp, ...mappedAttAudit].sort(
+            (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
+        );
     } else {
-        rows = await getSqliteDb().all('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 200');
+        const rawRows = await getSqliteDb().all('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 500');
+        rows = rawRows
+            .filter((r) => includeHoneypot || String(r.action || '').toUpperCase() !== 'HONEYPOT INTERCEPT')
+            .map((r) => ({ ...r, source: classifyLogSource(r) }));
     }
-    const logText = rows.map((r) => r.formatted || `[${r.timestamp || r.created_at || ''}] ${r.action || 'LOG'}: ${r.details || ''}`).join('\n');
+    const logText = rows.map((r) => r.formatted || `[${r.timestamp || r.created_at || ''}] [${r.action || 'LOG'}] [${r.actor || 'SYSTEM'}] ${r.details || ''}`).join('\n');
     return res.json({ success: true, logs: rows, log: logText });
 }
 
