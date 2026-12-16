@@ -1453,7 +1453,12 @@
                   High Command Audit &amp; Surveillance Feed
                 </h3>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span id="audit-live-sync-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                  Live Sync (8s)
+                </span>
+                <span id="audit-last-synced" class="text-[11px] font-mono text-slate-400"></span>
                 <button onclick="loadAdminActivityLogs()" type="button" class="filter-btn">
                   <i class="fas fa-sync-alt text-slate-400"></i> Refresh
                 </button>
@@ -2082,6 +2087,7 @@
           loadAdminSponsors();
           if (isAdministratorUser()) {
             loadAdminActivityLogs();
+            startActivityLogLiveSync();
           }
           fetchPendingRequestsCount();
           fetchPendingODCount();
@@ -2127,6 +2133,7 @@
 
       inMemoryAdminToken = null;
       inMemoryAdminUser = null;
+      stopActivityLogLiveSync();
       applyAdminLogVisibility();
       if (inactivityTimer) clearTimeout(inactivityTimer);
 
@@ -4099,6 +4106,30 @@
       return { action: 'LOG', actor: 'SYSTEM', details: line, timeStr: '', source: 'Admin Console', formatted: line };
     }
 
+    let activityLogLiveSyncTimer = null;
+
+    function startActivityLogLiveSync() {
+      stopActivityLogLiveSync();
+      if (!inMemoryAdminToken || !isAdministratorUser()) return;
+      activityLogLiveSyncTimer = setInterval(() => {
+        if (document.hidden || !inMemoryAdminToken || !isAdministratorUser()) return;
+        loadAdminActivityLogs();
+      }, 8000);
+    }
+
+    function stopActivityLogLiveSync() {
+      if (activityLogLiveSyncTimer) {
+        clearInterval(activityLogLiveSyncTimer);
+        activityLogLiveSyncTimer = null;
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && inMemoryAdminToken && isAdministratorUser()) {
+        loadAdminActivityLogs();
+      }
+    });
+
     async function loadAdminActivityLogs() {
       if (!inMemoryAdminToken || !isAdministratorUser()) return;
       try {
@@ -4113,6 +4144,10 @@
             rawActivityLogs = data.log.split('\n').map(l => l.trim()).filter(Boolean).map(normalizeActivityLogEntry);
           } else {
             rawActivityLogs = [];
+          }
+          const syncEl = document.getElementById('audit-last-synced');
+          if (syncEl) {
+            syncEl.textContent = `Synced ${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })} IST`;
           }
           renderActivityLogFeed();
           renderDashboardOverview();
